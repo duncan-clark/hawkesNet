@@ -7,7 +7,7 @@
 \alias{fit_cran_timing}
 \title{Calendar Hawkes timing for complete CRAN updates}
 \usage{
-cran_timing_data(path, release_types = FALSE)
+cran_timing_data(path, release_types = FALSE, calendar = NULL)
 
 loglik_cran_timing(
   data,
@@ -43,6 +43,9 @@ In the likelihood and fit, append \code{log_amp_new_package} and
 \code{log_amp_new_major} to the amplitude parameters. The existing-line
 multiplier is fixed at one. M0 always uses unit amplitudes.}
 
+\item{calendar}{Optional numeric daily baseline profile starting on 1
+January 2019. If NULL, read \code{current_fits/calendar_values.csv} in \code{path}.}
+
 \item{data}{Prepared timing data, including daily \code{calendar} values from
 1 January 2019. For calendar effects also supply integer \code{calendar_phase}
 of the same length: 0 for ordinary days, 1 for breaks, 2 for reopening.}
@@ -54,9 +57,8 @@ named vectors are reordered by name. In fitting, NULL supplies a default start.}
 
 \item{model}{\code{M0} uses two exponentials and unit amplitudes; \code{batch} (or
 \code{M1a}) adds batch size; \code{M1} adds initial topology; \code{M2} adds later topology.
-The manuscript aliases \code{M1b} and \code{M1c} automatically use separate
-release-type effects for both kernels, without and with initial topology.
-For the manuscript M2 also set \verb{release_types=TRUE, type_by_kernel=TRUE}.
+For the two-exponential variants, \code{M1b} and \code{M1c} automatically use
+separate release-type effects for both kernels. \code{M1c} adds initial topology.
 \code{Poisson} and \code{one_exponential} provide unmarked timing controls.}
 
 \item{start, end}{Window boundaries in days since 1 January 2019.}
@@ -85,8 +87,8 @@ convergence code and projected gradient. Fits also contain \code{timing}
 \code{simulation_model}, ready for \code{\link[=simulate_cran_joint]{simulate_cran_joint()}}. The calendar
 conditions on all supplied phase labels, including any future break dates.
 The endpoint intensity is NA
-when the calendar ends exactly at the window boundary. Search bounds
-follow the manuscript and are numerical constraints, not penalties.
+when the calendar ends exactly at the window boundary. The paper's
+hourly recording model uses the timing runner in the source repository.
 }
 \description{
 M0 is an ordinary two-exponential calendar Hawkes model, batch adds update

@@ -13,3 +13,4 @@
 ^inst/cran/gof\.R$
 ^tests/testthat/Rplots\.pdf$
 ^\.github$
+^reproduction$

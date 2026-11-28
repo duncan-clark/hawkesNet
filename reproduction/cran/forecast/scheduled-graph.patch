@@ -1,0 +1,55 @@
+--- cran_graph.cpp
++++ cran_graph.cpp
+@@ -1,3 +1,4 @@
++// [[Rcpp::plugins(cpp17)]]
+ #include <Rcpp.h>
+ #include <set>
+ #include <map>
+@@ -312,7 +313,7 @@
+   int p=-1;for(int v:fn[family[u]])if(v<oldn&&major[v]<major[u]&&(p<0||major[v]>major[p]))p=v;
+   return p;
+  }
+- Update draw(double t,const std::string& requested,const std::vector<double>& parameters,const std::vector<double>& rp){
++ Update draw(double t,const std::string& requested,const std::vector<double>& parameters,const std::vector<double>& rp, int fixed_component=0, const CharacterVector& births=CharacterVector(), const NumericVector& clocks=NumericVector(), const CharacterVector& sources=CharacterVector()){
+   std::string requested_law=requested;std::vector<double> supplied=parameters;
+   std::vector<double> release=rp;
+   std::array<double,4> activity_shift={0.,0.,0.,0.};
+@@ -325,7 +326,7 @@
+    for(size_t j=supplied.size()-4;j<supplied.size();++j)if(!std::isfinite(supplied[j]))stop("Nonfinite mixture edit-rate shift");
+    // The component is drawn once for the complete update. Each component's
+    // release and edit laws retain their own nonempty conditioning below.
+-   component=R::runif(0,1)<logistic(release[18])?2:1;
++   component=fixed_component ? fixed_component : (R::runif(0,1)<logistic(release[18])?2:1);
+    if(component==2){
+     for(int j=0;j<3;++j)release[j]+=release[15+j];
+     std::copy(supplied.end()-4,supplied.end(),activity_shift.begin());
+@@ -398,11 +399,26 @@
+   for(double& rate:consumer_rates)rate+=activity_shift[3];
+   std::vector<double> p=input;
+   if(exponential){p.assign(paired_model?27:21,0);p[0]=input[0];p[1]=input[1];int a[]={3,5,7,8,9,10,11},d[]={13,15,17,18};for(int j=0;j<7;++j)p[a[j]]=input[2+j];for(int j=0;j<4;++j)p[d[j]]=input[9+j];p[19]=input[13];p[20]=input[14];if(paired_model){for(int j=0;j<4;++j)p[22+j]=input[15+j];p[26]=input[19];}}
+-  Update ans;ans.component=component;int oldn=names.size(),nf=fn.size();std::vector<double> lm(nf),lu(nf);for(int f=0;f<nf;++f){double age=(t-last[f])/365.25;double x[6]={age,age*age,reach[f][0],reach[f][1],reach[f][2],reach[f][3]};for(int j=0;j<6;++j){lm[f]+=release[3+j]*x[j];lu[f]+=release[9+j]*x[j];}}auto cm=cumweights(lm),cu=cumweights(lu);
++  Update ans;ans.component=component;int oldn=names.size(),nf=fn.size();
++  std::set<int> selected;
++  std::map<int,int> pred;
++  if(fixed_component){
++   if(births.size()!=clocks.size())stop("Invalid birth clocks");
++   for(int j=0;j<births.size();++j){
++    const auto name=as<std::string>(births[j]);
++    if(lookup.count(name))stop("Duplicate scheduled birth");
++    ans.born.push_back(node(name,t,clocks[j]));
++   }
++   for(auto name:sources)selected.insert(lookup.at(as<std::string>(name)));
++   if(selected.empty() || selected.size()!=size_t(sources.size()))
++    stop("Invalid scheduled releasing lines");
++  }else{
++std::vector<double> lm(nf),lu(nf);for(int f=0;f<nf;++f){double age=(t-last[f])/365.25;double x[6]={age,age*age,reach[f][0],reach[f][1],reach[f][2],reach[f][3]};for(int j=0;j<6;++j){lm[f]+=release[3+j]*x[j];lu[f]+=release[9+j]*x[j];}}auto cm=cumweights(lm),cu=cumweights(lu);
+   int nnew,nm,nu;do{nnew=R::rpois(std::exp(release[0]));nm=R::rpois(std::exp(release[1]));nu=R::rpois(std::exp(release[2]));}while(nnew+nm+nu==0);
+-  std::set<int> majors,selected;for(int i=0;i<nm;++i)majors.insert(categorical(cm,cm.back()));for(int i=0;i<nu;++i){int f=categorical(cu,cu.back());selected.insert(fn[f][(int)R::runif(0,fn[f].size())]);}
+-  std::map<int,int> pred;for(int f:majors){int v=*std::max_element(fn[f].begin(),fn[f].end(),[&](int a,int b){return major[a]<major[b];});int u=node(fnames[f]+"@"+std::to_string(major[v]+1),t,t);pred[u]=v;ans.born.push_back(u);selected.insert(u);}
++  std::set<int> majors;for(int i=0;i<nm;++i)majors.insert(categorical(cm,cm.back()));for(int i=0;i<nu;++i){int f=categorical(cu,cu.back());selected.insert(fn[f][(int)R::runif(0,fn[f].size())]);}
++  for(int f:majors){int v=*std::max_element(fn[f].begin(),fn[f].end(),[&](int a,int b){return major[a]<major[b];});int u=node(fnames[f]+"@"+std::to_string(major[v]+1),t,t);pred[u]=v;ans.born.push_back(u);selected.insert(u);}
+   for(int i=0;i<nnew;++i){std::string name;do{name="__hawkesNet_sim_"+std::to_string(++synthetic)+"@1";}while(lookup.count(name));int u=node(name,t,t);ans.born.push_back(u);selected.insert(u);}
++  }
+   ans.sources.assign(selected.begin(),selected.end());
+   for(int u:ans.sources)ans.release_class.push_back(u<oldn?0:family[u]>=nf?1:2);
+   bool pa=law=="PA",directed=cs||tergm;int na=pa?3:directed?10:7,nd=pa?1:directed?7:5,ageA=2+na+nd,ageD=ageA+1;

@@ -1,0 +1,539 @@
+--- cran_graph.cpp
++++ cran_graph.cpp
+@@ -1,3 +1,5 @@
++// [[Rcpp::plugins(cpp17)]]
++#include <deque>
+ #include <Rcpp.h>
+ #include <set>
+ #include <map>
+@@ -20,14 +22,46 @@
+ static double logistic(double z){return z>=0?1/(1+std::exp(-z)):std::exp(z)/(1+std::exp(z));}
+ static int intersect_size(const std::set<int>& a,const std::set<int>& b){const auto& small=a.size()<b.size()?a:b;const auto& large=a.size()<b.size()?b:a;int n=0;for(int v:small)n+=large.count(v);return n;}
+ struct Update {Edges add,del;std::vector<int> sources,born,release_class;int pairs=0;int component=1;};
++static int edit_hour(double time){return std::floor(24*time+1e-9);}
++static std::set<int> edit_families(const std::vector<int>& family,const Edges& add,const Edges& del){
++ std::set<int> result;for(const Edges* edits:{&add,&del})for(auto e:*edits)result.insert(family[e.first]);return result;}
+ struct CranGraph {
++ // Only completed hours enter a new release's upstream exposure.
++ std::deque<std::pair<int, int>> recent_edits;
++ double upstream_eta = 0.;
++ bool has_edit_feedback() const { return upstream_eta != 0.; }
++ void record_edit(int hour, int family) { recent_edits.emplace_back(hour, family); }
++
++ std::unordered_map<int, int> upstream_counts(int hour) {
++  while (!recent_edits.empty() && recent_edits.front().first < hour - 168)
++   recent_edits.pop_front();
++  std::unordered_map<int, int> counts;
++  std::set<std::pair<int, int>> seen;
++  for (auto edit : recent_edits) {
++   if (edit.first < hour && seen.insert(edit).second)
++    for (int dependent : fi[edit.second]) ++counts[dependent];
++  }
++  return counts;
++ }
++
+  std::vector<std::string> names,fnames;std::map<std::string,int> lookup,flookup;
+  std::vector<int> family,major;std::vector<double> born,last;
++ bool fast_mark_sampling=false;
++ std::vector<double> addition_tree;
++ size_t addition_capacity=0,addition_n=0;
++ double addition_popularity=0.,addition_age=0.;
++ std::array<std::vector<double>,2> release_tree,release_bounds;
++ std::array<double,12> release_coefficients{};
++ std::set<int> changed_release_families;
++ size_t release_capacity=0;
++ double release_start=0.,release_end=0.;
+  std::vector<std::set<int>> out,in,und,fo,fi;std::vector<std::vector<int>> fn;
+  std::vector<std::vector<int>> personnel;
+  std::unordered_map<int,std::vector<int>> personnel_families;
+  bool has_personnel=false;
+  std::map<std::pair<int,int>,int> arcs;std::vector<std::array<double,4>> reach;int synthetic=0;
++ std::vector<unsigned int> reach_marks;
++ unsigned int reach_round=0;
+  bool diamond_ready=false;
+  std::vector<double> diamond_sum,diamond_sq,diamond_linked;
+  double diamond_wedges=0.,diamond_closed=0.;
+@@ -41,12 +75,102 @@
+   try{maj=std::stoi(version);}catch(const std::exception&){stop("Major version is outside the integer range");}
+   int f;
+   auto ff=flookup.find(base);if(ff==flookup.end()){f=fnames.size();flookup[base]=f;fnames.push_back(base);fn.emplace_back();fo.emplace_back();fi.emplace_back();last.push_back(-INFINITY);reach.push_back({0,0,0,0});if(has_personnel)personnel.emplace_back();}else f=ff->second;
++  if(release_capacity)changed_release_families.insert(f);
+   int u=names.size();lookup[name]=u;names.push_back(name);family.push_back(f);major.push_back(maj);born.push_back(birth);out.emplace_back();in.emplace_back();und.emplace_back();fn[f].push_back(u);last[f]=std::max(last[f],clock);
+   if(diamond_ready){diamond_sum.push_back(0.);diamond_sq.push_back(0.);diamond_linked.push_back(0.);}
+   if(consumer_ready){consumer_sum.push_back(0.);consumer_sq.push_back(0.);}
+   return u;
+  }
+  double target_weight(int v) const {return 1.+in[v].size();}
++ double addition_weight(int v) const {
++  return std::exp(addition_popularity*std::log1p(in[v].size())+
++                  addition_age*(born[v]-365.)/365.25);
++ }
++ void update_addition_weight(int v) {
++  size_t i=addition_capacity+v;
++  addition_tree[i]=addition_weight(v);
++  while(i>1){i/=2;addition_tree[i]=addition_tree[2*i]+addition_tree[2*i+1];}
++ }
++ bool prepare_addition_tree(double popularity,double age) {
++  if(names.size()>addition_capacity||addition_popularity!=popularity||addition_age!=age){
++   addition_popularity=popularity;addition_age=age;addition_capacity=1;
++   while(addition_capacity<names.size())addition_capacity*=2;
++   addition_tree.assign(2*addition_capacity,0.);
++   for(size_t v=0;v<names.size();++v)addition_tree[addition_capacity+v]=addition_weight(v);
++   for(size_t i=addition_capacity-1;i>0;--i)addition_tree[i]=addition_tree[2*i]+addition_tree[2*i+1];
++  }else for(size_t v=addition_n;v<names.size();++v)update_addition_weight(v);
++  addition_n=names.size();
++  return std::isfinite(addition_tree[1])&&addition_tree[1]>0.;
++ }
++ int sample_addition_base() const {
++  double draw=R::runif(0,addition_tree[1]);size_t i=1;
++  while(i<addition_capacity){
++   i*=2;
++   if(draw>=addition_tree[i]){draw-=addition_tree[i];++i;}
++  }
++  return i-addition_capacity;
++ }
++ double release_age_predictor(int f,int channel,double time) const {
++  double age=(time-last[f])/365.25;
++  int j=6*channel;
++  return release_coefficients[j]*age+release_coefficients[j+1]*age*age;
++ }
++ double release_bound(int f,int channel) const {
++  double bound=std::max(release_age_predictor(f,channel,release_start),
++                         release_age_predictor(f,channel,release_end));
++  int j=6*channel;
++  if(release_coefficients[j+1]<0.){
++   double optimum=last[f]-365.25*release_coefficients[j]/(2*release_coefficients[j+1]);
++   if(optimum>release_start&&optimum<release_end)
++    bound=std::max(bound,release_age_predictor(f,channel,optimum));
++  }
++  for(int k=0;k<4;++k)bound+=release_coefficients[j+2+k]*reach[f][k];
++  return bound+1e-12;
++ }
++ void set_release_leaf(int f,int channel,bool propagate) {
++  size_t leaf=release_capacity+f;
++  double bound=release_bound(f,channel);
++  release_bounds[channel][f]=bound;
++  auto& tree=release_tree[channel];
++  tree[leaf]=std::exp(bound);
++  if(propagate)while(leaf>1){leaf/=2;tree[leaf]=tree[2*leaf]+tree[2*leaf+1];}
++ }
++ bool prepare_release_tree(double time,const std::vector<double>& release) {
++  std::array<double,12> coefficients;
++  std::copy(release.begin()+3,release.begin()+15,coefficients.begin());
++  if(fn.size()>release_capacity||time<release_start||time>release_end||coefficients!=release_coefficients){
++   release_coefficients=coefficients;release_start=time;release_end=time+14.;
++   release_capacity=1;
++   while(release_capacity<fn.size())release_capacity*=2;
++   for(int c=0;c<2;++c){
++    release_tree[c].assign(2*release_capacity,0.);
++    release_bounds[c].resize(release_capacity);
++    for(size_t f=0;f<fn.size();++f)set_release_leaf(f,c,false);
++    auto& tree=release_tree[c];
++    for(size_t j=release_capacity-1;j>0;--j)tree[j]=tree[2*j]+tree[2*j+1];
++   }
++  }else for(int f:changed_release_families)for(int c=0;c<2;++c)set_release_leaf(f,c,true);
++  changed_release_families.clear();
++  for(const auto& tree:release_tree)if(!std::isfinite(tree[1])||tree[1]<=0.)return false;
++  return true;
++ }
++ int sample_release_family(int channel,double time) const {
++  const auto& tree=release_tree[channel];
++  for(int trial=0;;++trial){
++   double draw=R::runif(0,tree[1]);size_t i=1;
++   while(i<release_capacity){
++    i*=2;
++    if(draw>=tree[i]){draw-=tree[i];++i;}
++   }
++   int f=i-release_capacity;
++   double current=release_age_predictor(f,channel,time);
++   for(int j=0;j<4;++j)current+=release_coefficients[6*channel+2+j]*reach[f][j];
++   double difference=current-release_bounds[channel][f];
++   if(difference>1e-9)stop("Release sampling envelope is below the fitted weight");
++   if(R::runif(0,1)<=std::exp(std::min(0.,difference)))return f;
++   if(trial%1000==0)checkUserInterrupt();
++  }
++ }
+  static double wedge_mass(double s,double sq){return (s*s-sq)/2.;}
+  double linked_wedge_weight(int v,int w) const {
+   return target_weight(v)*target_weight(w)*intersect_size(out[v],out[w]);
+@@ -201,7 +325,25 @@
+   int v=pick(-1);
+   return {v,pick(v)};
+  }
+- void refresh(int f){auto counts=[&](const std::vector<std::set<int>>& adj){std::unordered_set<int> second;for(int v:adj[f])second.insert(adj[v].begin(),adj[v].end());for(int v:adj[f])second.erase(v);second.erase(f);return std::make_pair(adj[f].size(),second.size());};auto d=counts(fi),u=counts(fo);reach[f]={std::log1p(d.first),std::log1p(u.first),std::log1p(d.second),std::log1p(u.second)};}
++ void refresh(int f) {
++  if(reach_marks.size()<fn.size())reach_marks.resize(fn.size());
++  auto counts=[&](const std::vector<std::set<int>>& adj){
++   if(++reach_round==0){
++    std::fill(reach_marks.begin(),reach_marks.end(),0);
++    ++reach_round;
++   }
++   reach_marks[f]=reach_round;
++   for(int v:adj[f])reach_marks[v]=reach_round;
++   size_t second=0;
++   for(int v:adj[f])for(int w:adj[v])if(reach_marks[w]!=reach_round){
++    reach_marks[w]=reach_round;
++    ++second;
++   }
++   return std::make_pair(adj[f].size(),second);
++  };
++  auto d=counts(fi),u=counts(fo);
++  reach[f]={std::log1p(d.first),std::log1p(u.first),std::log1p(d.second),std::log1p(u.second)};
++ }
+  std::set<int> apply(const Edges& add,const Edges& del,bool refresh_reach=true){
+   auto validate=[&](const Edges& edits){for(auto e:edits)
+    if(e.first<0||e.second<0||e.first>=static_cast<int>(names.size())||e.second>=static_cast<int>(names.size()))
+@@ -214,9 +356,21 @@
+   for(auto e:del)change(e.first,e.second,-1);for(auto e:add)change(e.first,e.second,1);
+   for(auto e:delta){int f=e.first.first,g=e.first.second,old=arcs[e.first];arcs[e.first]+=e.second;if(arcs[e.first]<0)stop("Negative family edge count");if(bool(old)==bool(arcs[e.first]))continue;touched.insert(f);touched.insert(g);touched.insert(fi[f].begin(),fi[f].end());touched.insert(fo[g].begin(),fo[g].end());if(arcs[e.first]){fo[f].insert(g);fi[g].insert(f);}else{fo[f].erase(g);fi[g].erase(f);}touched.insert(fi[f].begin(),fi[f].end());touched.insert(fo[g].begin(),fo[g].end());}
+   if(diamond_ready)linked_delta(diamond_affected,1.);
+-  if(refresh_reach)for(int f:touched)refresh(f);return touched;
++  if(addition_capacity){
++   std::set<int> targets;
++   for(auto e:add)targets.insert(e.second);
++   for(auto e:del)targets.insert(e.second);
++   for(int target:targets)if(static_cast<size_t>(target)<addition_n)update_addition_weight(target);
++  }
++  if(refresh_reach)for(int f:touched)refresh(f);
++  if(release_capacity)changed_release_families.insert(touched.begin(),touched.end());
++  return touched;
++ }
++ void commit(const Update& update,double) {
++  apply(update.add,update.del);
+  }
+  CranGraph(List state){
++  fast_mark_sampling=state.containsElementNamed("fast_mark_sampling")&&as<bool>(state["fast_mark_sampling"]);
+   CharacterVector n=state["names"];NumericVector b=state["birth"],clock=state["clock"];
+   if(b.size()!=n.size()||clock.size()!=n.size())stop("Graph birth and clock vectors must match names");
+   for(int i=0;i<n.size();++i){
+@@ -259,6 +413,7 @@
+   std::vector<double> clocks(names.size());
+   for(int u=0;u<(int)names.size();++u)clocks[u]=last[family[u]];
+   List result=List::create(_["names"]=names,_["birth"]=born,_["clock"]=clocks,_["edges"]=edges);
++  if(fast_mark_sampling)result["fast_mark_sampling"]=true;
+   if(has_personnel){
+    List values=wrap(personnel);
+    values.attr("names")=wrap(fnames);
+@@ -318,7 +473,8 @@
+   std::array<double,4> activity_shift={0.,0.,0.,0.};
+   int component=1;
+   const std::string mixture_suffix="-mixture2";
+-  if(requested_law.size()>=mixture_suffix.size()&&requested_law.compare(requested_law.size()-mixture_suffix.size(),mixture_suffix.size(),mixture_suffix)==0){
++  bool mixture=requested_law.size()>=mixture_suffix.size()&&requested_law.compare(requested_law.size()-mixture_suffix.size(),mixture_suffix.size(),mixture_suffix)==0;
++  if(mixture){
+    requested_law.resize(requested_law.size()-mixture_suffix.size());
+    if(release.size()!=19||supplied.size()<4)stop("Invalid two-component mixture parameters");
+    for(double value:release)if(!std::isfinite(value))stop("Nonfinite mixture release parameter");
+@@ -398,19 +554,64 @@
+   for(double& rate:consumer_rates)rate+=activity_shift[3];
+   std::vector<double> p=input;
+   if(exponential){p.assign(paired_model?27:21,0);p[0]=input[0];p[1]=input[1];int a[]={3,5,7,8,9,10,11},d[]={13,15,17,18};for(int j=0;j<7;++j)p[a[j]]=input[2+j];for(int j=0;j<4;++j)p[d[j]]=input[9+j];p[19]=input[13];p[20]=input[14];if(paired_model){for(int j=0;j<4;++j)p[22+j]=input[15+j];p[26]=input[19];}}
+-  Update ans;ans.component=component;int oldn=names.size(),nf=fn.size();std::vector<double> lm(nf),lu(nf);for(int f=0;f<nf;++f){double age=(t-last[f])/365.25;double x[6]={age,age*age,reach[f][0],reach[f][1],reach[f][2],reach[f][3]};for(int j=0;j<6;++j){lm[f]+=release[3+j]*x[j];lu[f]+=release[9+j]*x[j];}}auto cm=cumweights(lm),cu=cumweights(lu);
++  Update ans;ans.component=component;int oldn=names.size(),nf=fn.size();
++  bool fast_release=fast_mark_sampling&&prepare_release_tree(t,release);
++  std::vector<double> cm,cu;
++  if(!fast_release){
++   std::vector<double> lm(nf),lu(nf);
++   for(int f=0;f<nf;++f){
++    double age=(t-last[f])/365.25;double x[6]={age,age*age,reach[f][0],reach[f][1],reach[f][2],reach[f][3]};
++    for(int j=0;j<6;++j){lm[f]+=release[3+j]*x[j];lu[f]+=release[9+j]*x[j];}
++   }
++   cm=cumweights(lm);cu=cumweights(lu);
++  }
+   int nnew,nm,nu;do{nnew=R::rpois(std::exp(release[0]));nm=R::rpois(std::exp(release[1]));nu=R::rpois(std::exp(release[2]));}while(nnew+nm+nu==0);
+-  std::set<int> majors,selected;for(int i=0;i<nm;++i)majors.insert(categorical(cm,cm.back()));for(int i=0;i<nu;++i){int f=categorical(cu,cu.back());selected.insert(fn[f][(int)R::runif(0,fn[f].size())]);}
++  std::set<int> majors,selected;
++  for(int i=0;i<nm;++i)majors.insert(fast_release?sample_release_family(0,t):categorical(cm,cm.back()));
++  std::unordered_map<int, double> log_tilts;
++  double upper_tilt = 0.;
++  if (nu > 0 && has_edit_feedback()) {
++   for (const auto& entry : upstream_counts(edit_hour(t))) {
++    const double tilt = upstream_eta * std::log1p(entry.second);
++    log_tilts.emplace(entry.first, tilt);
++    upper_tilt = std::max(upper_tilt, tilt);
++   }
++  }
++  // Thin draws from the base release weights to apply the bounded tilt.
++  for (int i = 0; i < nu; ++i) {
++   int f;
++   int attempts = 0;
++   for (;;) {
++    f = fast_release ? sample_release_family(1, t) : categorical(cu, cu.back());
++    const auto it = log_tilts.find(f);
++    const double tilt = it == log_tilts.end() ? 0. : it->second;
++    if (log_tilts.empty() || R::runif(0, 1) <= std::exp(tilt - upper_tilt)) break;
++    if (++attempts % 1000 == 0) checkUserInterrupt();
++   }
++   selected.insert(fn[f][(int)R::runif(0,fn[f].size())]);
++  }
+   std::map<int,int> pred;for(int f:majors){int v=*std::max_element(fn[f].begin(),fn[f].end(),[&](int a,int b){return major[a]<major[b];});int u=node(fnames[f]+"@"+std::to_string(major[v]+1),t,t);pred[u]=v;ans.born.push_back(u);selected.insert(u);}
+   for(int i=0;i<nnew;++i){std::string name;do{name="__hawkesNet_sim_"+std::to_string(++synthetic)+"@1";}while(lookup.count(name));int u=node(name,t,t);ans.born.push_back(u);selected.insert(u);}
+   ans.sources.assign(selected.begin(),selected.end());
+   for(int u:ans.sources)ans.release_class.push_back(u<oldn?0:family[u]>=nf?1:2);
+   bool pa=law=="PA",directed=cs||tergm;int na=pa?3:directed?10:7,nd=pa?1:directed?7:5,ageA=2+na+nd,ageD=ageA+1;
++  // Base addition weights are shared by all senders. Nonnegative boosts
++  // are a separate finite mass, so the full weighted risk set can be
++  // sampled without enumerating it for every sender.
++  double mig_boost=pa?p[3]:p[10],copy_boost=pa?p[4]:p[11];
++  bool fast=fast_mark_sampling&&!triangle_model&&!olddegree&&
++   (pa||(people_model&&exponential&&!tergm))&&mig_boost>=0.&&copy_boost>=0.&&
++   people_effects[0]>=0.&&(paired_model||people_effects[2]>=0.)&&
++   prepare_addition_tree(pa?p[2]:p[9],p[ageA]);
+   for(int u:ans.sources){int predecessor=-1;if(pred.count(u))predecessor=pred[u];else for(int v:fn[family[u]])if(v<oldn&&major[v]<major[u]&&(predecessor<0||major[v]>major[predecessor]))predecessor=v;
+    std::vector<bool> shares(people_model?fn.size():0,false);
++   std::vector<int> shared_families;
+    if(people_model){
+     const auto& source=personnel[family[u]];
+-    for(int id:source)for(int f:personnel_families.at(id))shares[f]=true;
++    for(int id:source)for(int f:personnel_families.at(id)){
++     if(fast&&!shares[f])shared_families.push_back(f);
++     shares[f]=true;
++    }
+    }
+    std::set<int> mig,copy;for(int v:out[u])for(int w:fn[family[v]])if(major[w]>major[v])mig.insert(w);if(out[u].empty()&&predecessor>=0)copy=out[predecessor];
+    double add_shift=0.,delete_shift=0.;
+@@ -421,7 +622,31 @@
+    }
+    std::unordered_map<int,int> tr,cy;if(!pa&&!people_model)counts(u,directed,tr,cy);auto dm=patterns&&!people_model?diamond_completions(u):std::unordered_map<int,int>();std::vector<int> targetsA,targetsD;std::vector<double> logA,logD;
+    auto cm=consumers&&!people_model?consumer_completions(u):std::vector<int>();
+-   for(int v=0;v<(int)names.size();++v){if(v==u)continue;bool del=out[u].count(v);double d=in[v].size(),b=(born[v]-365.)/365.25; // days since 2019 -> birth years since 2020
++   auto add_offset=[&](int v){
++    double offset=mig.count(v)*mig_boost+copy.count(v)*copy_boost;
++    if(people_model&&shares[family[v]])offset+=people_effects[0]+(!paired_model&&mig.count(v)?people_effects[2]:0.);
++    return offset;
++   };
++   double base_mass=0.,extra_mass=0.;
++   std::vector<double> extra_mass_prefix;
++   std::vector<int> extra_targets;
++   bool fast_source=fast;
++   if(fast_source){
++    base_mass=addition_tree[1]-addition_tree[addition_capacity+u];
++    for(int v:out[u])base_mass-=addition_tree[addition_capacity+v];
++    fast_source=base_mass>.05*addition_tree[1];
++    if(fast_source){
++     std::set<int> extras=copy;
++     extras.insert(mig.begin(),mig.end());
++     for(int f:shared_families)extras.insert(fn[f].begin(),fn[f].end());
++     for(int v:extras)if(v!=u&&!out[u].count(v)){
++      double weight=addition_tree[addition_capacity+v]*std::expm1(add_offset(v));
++      if(weight>0.){extra_mass+=weight;extra_targets.push_back(v);extra_mass_prefix.push_back(extra_mass);}
++     }
++     fast_source=std::isfinite(base_mass+extra_mass);
++    }
++   }
++   auto weight_candidate=[&](int v,bool del){double d=in[v].size(),b=(born[v]-365.)/365.25; // days since 2019 -> birth years since 2020
+     double z=0;int offset=tergm?(del?10:0):(del?2+na:2);
+     if(people_model){
+      if(del)z=(tergm?p[10]:0.)-p[tergm?16:18]*std::log(std::max(1.,d));
+@@ -444,7 +669,9 @@
+      if(!del&&!paired_model&&mig.count(v))lw+=people_effects[2];
+     }
+     (del?targetsD:targetsA).push_back(v);(del?logD:logA).push_back(lw);
+-   }
++   };
++   if(fast_source)for(int v:out[u])weight_candidate(v,true);
++   else for(int v=0;v<(int)names.size();++v)if(v!=u)weight_candidate(v,out[u].count(v));
+    if(tergm){std::vector<double> logits=logA;logits.insert(logits.end(),logD.begin(),logD.end());double H=0;for(double z:logits)H+=sp(z);bool condition=u<oldn;double threshold=condition?-std::log1p(-R::runif(0,1)*(-std::expm1(-H))):INFINITY;double running=0;bool first=false;
+     for(int j=0;j<(int)logits.size();++j){bool yes=false;if(condition&&!first){running+=sp(logits[j]);if(running>=threshold){yes=true;first=true;}}else yes=R::runif(0,1)<logistic(logits[j]);if(yes){if(j<(int)targetsA.size())ans.add.insert({u,targetsA[j]});else ans.del.insert({u,targetsD[j-targetsA.size()]});}}
+    }else{
+@@ -473,7 +700,7 @@
+      }
+      degree_multiplier=after/before;
+     }
+-    auto cp=cumweights(lp);double ma=ca.empty()?0:std::exp(logma),md=cd.empty()?0:std::exp(logmd),mp=cp.empty()?0:std::exp(p[26])*degree_multiplier,total=ma+md+mp;if(total<=0||!std::isfinite(total))stop("Invalid edit proposal rate");
++    auto cp=cumweights(lp);double ma=(!fast_source&&ca.empty())?0:std::exp(logma),md=cd.empty()?0:std::exp(logmd),mp=cp.empty()?0:std::exp(p[26])*degree_multiplier,total=ma+md+mp;if(total<=0||!std::isfinite(total))stop("Invalid edit proposal rate");
+     bool triangle_draw=false;
+     if(triangle_model){
+      bool active=false;triangle_pairs(u,[&](int,int){active=true;return true;});
+@@ -520,6 +747,10 @@
+     if(total>1000){
+      // Exact Poisson splitting avoids iterating an arbitrarily large number
+      // of repeated proposals when the covariate-dependent means are large.
++     if(fast_source){
++      for(int v=0;v<(int)names.size();++v)if(v!=u&&!out[u].count(v))weight_candidate(v,false);
++      ca=cumweights(logA);
++     }
+      bool have;do{have=false;
+       auto singles=[&](const std::vector<double>& logw,const std::vector<double>& cumulative,const std::vector<int>& targets,double mean,Edges& edits){if(logw.empty())return;double mx=*std::max_element(logw.begin(),logw.end()),lz=mx+std::log(cumulative.back());for(int j=0;j<(int)logw.size();++j)if(R::runif(0,1)<-std::expm1(-mean*std::exp(logw[j]-lz))){edits.insert({u,targets[j]});have=true;}};
+       singles(logA,ca,targetsA,ma,ans.add);singles(logD,cd,targetsD,md,ans.del);
+@@ -527,7 +758,18 @@
+      }while(u<oldn&&!triangle_draw&&!have);continue;
+     }
+     int count;do{count=R::rpois(total);}while(u<oldn&&!triangle_draw&&count==0);
+-    for(int i=0;i<count;++i){double which=R::runif(0,total);if(which<ma)ans.add.insert({u,targetsA[categorical(ca,ca.back())]});else if(which<ma+md)ans.del.insert({u,targetsD[categorical(cd,cd.back())]});else{auto pair=pairs[categorical(cp,cp.back())];ans.del.insert({u,pair.first});ans.add.insert({u,pair.second});ans.pairs++;}}
++    auto draw_addition=[&](){
++     if(!fast_source)return targetsA[categorical(ca,ca.back())];
++     double mass=R::runif(0,base_mass+extra_mass);
++     if(mass>=base_mass&&!extra_targets.empty()){
++      auto it=std::upper_bound(extra_mass_prefix.begin(),extra_mass_prefix.end(),mass-base_mass);
++      return extra_targets[std::min<size_t>(it-extra_mass_prefix.begin(),extra_targets.size()-1)];
++     }
++     int v;
++     do{v=sample_addition_base();}while(v==u||out[u].count(v));
++     return v;
++    };
++    for(int i=0;i<count;++i){double which=R::runif(0,total);if(which<ma)ans.add.insert({u,draw_addition()});else if(which<ma+md)ans.del.insert({u,targetsD[categorical(cd,cd.back())]});else{auto pair=pairs[categorical(cp,cp.back())];ans.del.insert({u,pair.first});ans.add.insert({u,pair.second});ans.pairs++;}}
+    }
+   }return ans;
+  }
+@@ -782,7 +1024,7 @@
+ // [[Rcpp::export]]
+ List cran_graph_summary(SEXP state){XPtr<CranGraph> g(state);return g->summary();}
+ // [[Rcpp::export]]
+-List cran_graph_step(SEXP state,double time,std::string law,NumericVector parameters,NumericVector release_parameters,bool apply=true){XPtr<CranGraph> g(state);auto u=g->draw(time,law,as<std::vector<double>>(parameters),as<std::vector<double>>(release_parameters));if(apply)g->apply(u.add,u.del);auto matrix=[](const Edges& e){IntegerMatrix x(e.size(),2);int i=0;for(auto p:e){x(i,0)=p.first;x(i++,1)=p.second;}return x;};return List::create(_["sources"]=u.sources,_["born"]=u.born,_["add"]=matrix(u.add),_["delete"]=matrix(u.del),_["pair_proposals"]=u.pairs,_["mixture_component"]=u.component,_["release_class"]=u.release_class);}
++List cran_graph_step(SEXP state,double time,std::string law,NumericVector parameters,NumericVector release_parameters,bool apply=true){XPtr<CranGraph> g(state);auto u=g->draw(time,law,as<std::vector<double>>(parameters),as<std::vector<double>>(release_parameters));if(apply)g->commit(u,time);auto matrix=[](const Edges& e){IntegerMatrix x(e.size(),2);int i=0;for(auto p:e){x(i,0)=p.first;x(i++,1)=p.second;}return x;};return List::create(_["sources"]=u.sources,_["born"]=u.born,_["add"]=matrix(u.add),_["delete"]=matrix(u.del),_["pair_proposals"]=u.pairs,_["mixture_component"]=u.component,_["release_class"]=u.release_class);}
+ // Topology of an earlier release's own major line or family.
+ enum class CranTopology { FamilyIn, MajorIn, FamilyOut };
+ static int timing_size(const CranGraph& g,CranTopology type){
+@@ -821,7 +1063,8 @@
+   List rec=updates[b];double t=rec["time"];CharacterVector born=rec["births"];
+   int oldn=g->names.size(),oldf=g->fn.size();
+   NumericVector clocks=rec.containsElementNamed("clocks")?as<NumericVector>(rec["clocks"]):NumericVector(born.size(),t);
+-  for(int j=0;j<born.size();++j)g->node(as<std::string>(born[j]),t,clocks[j]);
++  std::vector<int> newborn;
++  for(int j=0;j<born.size();++j)newborn.push_back(g->node(as<std::string>(born[j]),t,clocks[j]));
+   CharacterMatrix aa=rec["add"],dd=rec["delete"];Edges add,del;
+   for(int i=0;i<aa.nrow();++i)add.insert({g->lookup.at(as<std::string>(aa(i,0))),g->lookup.at(as<std::string>(aa(i,1)))});
+   for(int i=0;i<dd.nrow();++i)del.insert({g->lookup.at(as<std::string>(dd(i,0))),g->lookup.at(as<std::string>(dd(i,1)))});
+@@ -892,8 +1135,27 @@
+  return hit;
+ }
+
++
++NumericVector cran_endpoint(const CranGraph& graph) {
++  NumericVector proportions(45);
++  double edges = 0;
++  for (size_t u = 0; u < graph.names.size(); ++u) {
++    ++proportions[std::min(16, (int)graph.in[u].size())];
++    ++proportions[17 + std::min(16, (int)graph.out[u].size())];
++    for (int v : graph.out[u]) {
++      ++edges;
++      ++proportions[34 + std::min(10, intersect_size(graph.out[u], graph.in[v]))];
++    }
++  }
++  for (int i = 0; i < 45; ++i) proportions[i] /= i < 34 ? graph.names.size() : edges;
++  return proportions;
++}
+ // [[Rcpp::export]]
+-List cran_joint_path(List state,List history,double origin,double horizon,std::string law,NumericVector parameters,NumericVector release_parameters,NumericVector timing,NumericVector calendar,std::string model="M0",int event_limit=10000,bool directed_waits=false,Nullable<List> migration_cohort=R_NilValue,double clip=1.3862943611198906){
++NumericVector cran_history_endpoint(SEXP pointer) {
++  return cran_endpoint(*XPtr<CranGraph>(pointer));
++}
++// [[Rcpp::export]]
++List cran_joint_path(SEXP state,List history,double origin,double horizon,std::string law,NumericVector parameters,NumericVector release_parameters,NumericVector timing,NumericVector calendar,std::string model="M0",int event_limit=10000,bool directed_waits=false,Nullable<List> migration_cohort=R_NilValue,double clip=1.3862943611198906, Nullable<List> downstream=R_NilValue){
+  if(timing.size()!=8 && timing.size()!=10 && timing.size()!=12)stop("Invalid joint timing dimensions");
+  if(!std::isfinite(clip)||clip<0)stop("Clipping bound must be finite and nonnegative");
+  bool typed=timing.size()>8, type_by_kernel=timing.size()==12;
+@@ -902,7 +1164,7 @@
+   if(c<0 || c>2)stop("Invalid forecast release class");
+   return typed && c>0?timing[7+2*(type_by_kernel?k:0)+c]:0.;
+  };
+- CranGraph g(state);auto p=as<std::vector<double>>(parameters),rp=as<std::vector<double>>(release_parameters);double mu=timing[0],alpha[2]={timing[1],timing[2]},tau[2]={timing[3],timing[4]},delta=timing[5],gb=timing[6],gd=timing[7];
++ CranGraph g(*XPtr<CranGraph>(state));auto p=as<std::vector<double>>(parameters),rp=as<std::vector<double>>(release_parameters);double mu=timing[0],alpha[2]={timing[1],timing[2]},tau[2]={timing[3],timing[4]},delta=timing[5],gb=timing[6],gd=timing[7];
+  bool dynamic=model=="M2"||model=="M2_major_in"||model=="M2_family_out";
+  if(model!="M0"&&model!="M1"&&!dynamic)stop("Invalid CRAN timing model");
+  CranTopology type=model=="M2_major_in"?CranTopology::MajorIn:model=="M2_family_out"?CranTopology::FamilyOut:CranTopology::FamilyIn;
+@@ -948,7 +1210,7 @@
+  }
+  int target=-1;
+  std::set<int> exposed,migrated;
+- std::vector<double> migration_times;
++ std::vector<double> migration_times,migration_updates;
+  std::vector<std::string> migration_families;
+  if(migration_cohort.isNotNull()){
+   List cohort(migration_cohort);
+@@ -956,12 +1218,45 @@
+   CharacterVector names=cohort["exposed"];
+   for(auto name:names)exposed.insert(g.flookup.at(as<std::string>(name)));
+  }
+- int origin_day=std::floor(origin);if(origin_day<0||origin_day>=calendar.size())stop("Calendar does not cover origin");double initial_rate=mu*calendar[origin_day];for(int k=0;k<2;++k)initial_rate+=alpha[k]*q[k]/tau[k];
++ if(downstream.isNotNull()){List specification(downstream); if(specification.containsElementNamed("m1_memory")){  if(model!="M1"||history.size()||alpha[1]!=0.)stop("M1 memory requires a single fixed-amplitude kernel");  q[0]=as<double>(specification["m1_memory"]);  if(!std::isfinite(q[0]) || q[0]<0.)stop("Invalid M1 memory"); }}
++ int origin_day=std::floor(24*origin+1e-9);if(origin_day<0||origin_day>=calendar.size())stop("Calendar does not cover origin");double initial_rate=mu*calendar[origin_day];for(int k=0;k<2;++k)initial_rate+=alpha[k]*q[k]/tau[k];
++ std::set<int> editing_cohort; std::set<std::pair<int,int>> cohort_edits,new_major_edits;
++ int downstream_target=-1, edit_bin=-1; Edges net_add,net_del;
++ if(downstream.isNotNull()){List z(downstream); CharacterVector members=z["families"];
++ for(auto name:members) editing_cohort.insert(g.flookup.at(as<std::string>(name)));
++ if(z.containsElementNamed("target"))downstream_target=g.lookup.at(as<std::string>(z["target"]));
++ NumericVector coefficients = z["coefficients"];
++ if (coefficients.size() != 1 || !std::isfinite(coefficients[0]))
++  stop("Expected one finite seven-day upstream edit coefficient");
++ g.upstream_eta = coefficients[0];
++ CharacterVector recent=z["recent_families"]; IntegerVector hours=z["recent_hours"];
++ for(int i=0;i<recent.size();++i) if(g.flookup.count(as<std::string>(recent[i])))
++   g.recent_edits.push_back({hours[i],g.flookup.at(as<std::string>(recent[i]))}); }
++ auto flush_edits=[&](){
++  for(const Edges* changes:{&net_add,&net_del})for(auto edge:*changes)
++   cohort_edits.insert({edit_bin,g.family[edge.first]});
++  for(auto edge:net_add)if(edge.second==downstream_target)
++   new_major_edits.insert({edit_bin,g.family[edge.first]});
++  net_add.clear(); net_del.clear();
++ };
+  double t=origin,end=origin+horizon;NumericVector waits(4,horizon);LogicalVector found(4,false),directed_found(4,false);NumericVector directed_wait(4,horizon);
+  std::vector<double> events;std::vector<std::array<int,4>> sizes;
+  auto decay=[&](double dt){for(int k=0;k<2;++k)q[k]*=std::exp(-dt/tau[k]);};
+- while(t<end){int day=std::floor(t);if(day<0||day>=calendar.size())stop("Calendar does not cover forecast");double boundary=std::min(end,day+1.),base=mu*calendar[day],bound=base;for(int k=0;k<2;++k)bound+=alpha[k]*q[k]/tau[k];if(!std::isfinite(bound)||bound<0)stop("Invalid thinning bound");if(bound==0){decay(boundary-t);t=boundary;continue;}double wait=R::rexp(1/bound);if(t+wait>=boundary){decay(boundary-t);t=boundary;continue;}decay(wait);t+=wait;double rate=base;for(int k=0;k<2;++k)rate+=alpha[k]*q[k]/tau[k];if(R::runif(0,1)>rate/bound)continue;
+-  Update u=g.draw(t,law,p,rp);std::set<int> touched;for(auto e:u.add){touched.insert(e.first);touched.insert(e.second);}for(auto e:u.del){touched.insert(e.first);touched.insert(e.second);}
++ while(t<end){int day=std::floor(24*t+1e-9);if(day<0||day>=calendar.size())stop("Calendar does not cover forecast");double boundary=std::min(end,(day+1.)/24),base=mu*calendar[day],bound=base;for(int k=0;k<2;++k)bound+=alpha[k]*q[k]/tau[k];if(!std::isfinite(bound)||bound<0)stop("Invalid thinning bound");if(bound==0){decay(boundary-t);t=boundary;continue;}double wait=R::rexp(1/bound);if(t+wait>=boundary){decay(boundary-t);t=boundary;continue;}decay(wait);t+=wait;double rate=base;for(int k=0;k<2;++k)rate+=alpha[k]*q[k]/tau[k];if(R::runif(0,1)>rate/bound)continue;
++  Update u=g.draw(t,law,p,rp);
++  if(downstream.isNotNull() && (downstream_target>=0 || !editing_cohort.empty() || g.has_edit_feedback())){
++    int hour=edit_hour(t); auto edits=edit_families(g.family,u.add,u.del);
++    if(downstream_target>=0){
++      if(hour!=edit_bin){flush_edits(); edit_bin=hour;}
++      auto collect=[&](const Edges& changes,Edges& same,Edges& opposite){
++        for(auto edge:changes)if(editing_cohort.count(g.family[edge.first]) &&
++             g.family[edge.second]==g.family[downstream_target])
++          if(!opposite.erase(edge))same.insert(edge);
++      };
++      collect(u.add,net_add,net_del); collect(u.del,net_del,net_add);
++    }else for(int f:edits)if(editing_cohort.count(f))cohort_edits.insert({hour,f});
++    if(g.has_edit_feedback())for(int f:edits)g.record_edit(hour,f);
++  }std::set<int> touched;for(auto e:u.add){touched.insert(e.first);touched.insert(e.second);}for(auto e:u.del){touched.insert(e.first);touched.insert(e.second);}
+   std::map<int,std::set<int>> before;for(int v:touched)before[v]=g.und[v];auto old=dynamic?timing_before(g,u.add,u.del,type):std::map<int,double>();
+   bool migration=false;
+   for(auto d:u.del)for(auto a:u.add)if(d.first==a.first&&g.family[d.second]==g.family[a.second]&&g.major[a.second]>g.major[d.second]){
+@@ -973,6 +1268,7 @@
+    }
+   }
+   g.apply(u.add,u.del);bool triangle=false,star2=false,star3=false;for(auto a:u.add)if(!before[a.first].count(a.second)&&intersect_size(g.und[a.first],g.und[a.second])>0)triangle=true;
++  if(migration)migration_updates.push_back(t-origin);
+   for(int v:touched){double survivors=intersect_size(before[v],g.und[v]);if(choose2(g.und[v].size())>choose2(survivors))star2=true;if(choose3(g.und[v].size())>choose3(survivors))star3=true;}
+   bool hits[4]={migration,triangle,star2,star3};for(int j=0;j<4;++j)if(!found[j]&&hits[j]){found[j]=true;waits[j]=t-origin;}
+   if(directed_waits){
+@@ -1001,7 +1297,7 @@
+    }
+   }
+   events.push_back(t);sizes.push_back({(int)u.born.size(),(int)u.add.size(),(int)u.del.size(),(int)u.sources.size()});if((int)events.size()>=event_limit)stop("Forecast event guard reached; no censoring substituted");if(events.size()%100==0)checkUserInterrupt();
+-  if(target<0 && is_true(all(found)) && (!directed_waits || is_true(all(directed_found))))break;
++
+  }
+  NumericMatrix counts(sizes.size(),4);for(int i=0;i<(int)sizes.size();++i)for(int j=0;j<4;++j)counts(i,j)=sizes[i][j];waits.attr("names")=CharacterVector::create("Migration","Triangle","Two-star","Three-star");List result=List::create(_["initial_intensity"]=initial_rate,_["wait"]=waits,_["found"]=found,_["times"]=events,_["sizes"]=counts);
+  if(directed_waits){
+@@ -1009,6 +1305,19 @@
+   result["directed_wait"]=directed_wait;
+  }
+  if(target>=0)result["migration_cohort"]=List::create(_["time"]=migration_times,_["family"]=migration_families);
++ result["migration_updates"]=migration_updates;
++ if(downstream.isNotNull()){
++   flush_edits();
++   auto events=[&](const std::set<std::pair<int,int>>& hits){
++     IntegerVector h(hits.size()); CharacterVector f(hits.size());
++     size_t i=0; for(auto e:hits){h[i]=e.first;f[i++]=g.fnames[e.second];}
++     return List::create(_["hour"]=h,_["family"]=f);
++   };
++   result["downstream"]=events(cohort_edits);
++   if(downstream_target>=0)result["new_major"]=events(new_major_edits);
++   List options(downstream);
++   if(options.containsElementNamed("endpoint"))result["endpoint"]=cran_endpoint(g);
++ }
+  return result;
+ }
+
+@@ -1031,7 +1340,7 @@
+    if(d.first==a.first&&g.family[d.second]==g.family[a.second]&&g.major[a.second]>g.major[d.second])hits[0]=true;
+   Edges new_und;
+   if(ranks[1]==NA_INTEGER)for(auto a:u.add)if(!g.und[a.first].count(a.second))new_und.insert(a);
+-  g.apply(u.add,u.del);
++  g.commit(u,t);
+   for(auto a:new_und)if(intersect_size(g.und[a.first],g.und[a.second])){hits[1]=true;break;}
+   if(ranks[2]==NA_INTEGER)for(auto a:u.add){int v=a.first,w=a.second;
+    if(intersect_size(g.out[v],g.in[w])||intersect_size(g.out[v],g.out[w])||intersect_size(g.in[v],g.in[w])){hits[2]=true;break;}

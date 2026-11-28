@@ -1,4 +1,5 @@
-# Rscript hawkesNet/inst/cran/gof.R DATA_DIRECTORY FIT_DIRECTORY OUTPUT_DIRECTORY
+# Earlier ten-minute structural checks.
+# Rscript inst/cran/gof.R DATA_DIRECTORY FIT_DIRECTORY OUTPUT_DIRECTORY
 args<-commandArgs(TRUE);if(length(args)<3L)stop('Supply data, fits, output; optionally a model name')
 if(dir.exists('hawkesNet'))pkgload::load_all('hawkesNet',quiet=TRUE,debug=FALSE)else library(hawkesNet)
 path<-normalizePath(args[1]);fits<-normalizePath(args[2]);output<-args[3];dir.create(output,recursive=TRUE,showWarnings=FALSE)

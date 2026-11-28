@@ -1,6 +1,6 @@
 Package: hawkesNet
 Title: Likelihood and Simulation for Self-Exciting Network Updates
-Version: 0.3.0
+Version: 0.4.0
 Author: Duncan A. Clark
 Maintainer: Duncan A. Clark <dac6@williams.edu>
 Authors@R: 

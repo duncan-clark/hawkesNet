@@ -4,22 +4,19 @@
 #' selects births and releasing major lines. Each existing releasing line must
 #' change at least one edge; a newly born line may have no edges. All changes in
 #' a recorded bundle are simultaneous. Addition and deletion coefficients,
-#' including age decay, are separate. The manuscript uses `PA`, `CS-1`,
-#' `CS-pair` and `TERGM-logdegree`. The default specification uses motif-free
-#' weights and a two-component mixture. CS-pair proposes migrations jointly;
-#' transitive triples, open diamonds and shared-consumer rectangles are
-#' reserved for goodness-of-fit checks. The CS laws and TERGM also accept
-#' dated shared-personnel covariates through `people`.
+#' including age decay, are separate. The paper uses `PA`, `CS-1` and
+#' `CS-pair` with motif-free weights and a two-component mixture. CS-pair
+#' proposes migrations jointly. The CS laws accept dated shared-personnel
+#' covariates through `people`.
 #'
-#' For fitting the paper models, select `law` and supply `people` for the
-#' CS and TERGM laws. See the installed `cran/README.md` guide for the cache
-#' layout and the workflow from fit to forecast.
+#' For the paper, use hourly caches, dated personnel for the CS laws, and
+#' the seven-day upstream edit covariate supplied by `upstream_history`.
 #'
 #' @param path Directory containing the parameter-independent CRAN numerical
 #'   caches (`marks`, `actor_selection`, `cs_popularity_20260924`). The importer
 #'   reads the legacy NPY/NPZ format directly using R and C++; Python is not used.
-#' @param law `PA`, `CS-1`, `CS-pair` or `TERGM-logdegree` for the paper.
-#'   Earlier CRAN diagnostics also use `CS-1U`, `CS-pair-triangle`,
+#' @param law `PA`, `CS-1` or `CS-pair` for the paper.
+#'   Other analyses use `TERGM-logdegree`, `CS-1U`, `CS-pair-triangle`,
 #'   `CS-pair-diamond`, `CS-pair-add`, `CS-pair-migration-add` and `TERGM`
 #'   with explicit exploratory term specifications.
 #' @param weights CS proposal weights, exponential by default. Logistic weights
@@ -81,7 +78,16 @@
 #' @param people Optional dated personnel data with columns bin, package
 #'   and people (integer person IDs per package). Available for the
 #'   motif-free two-component exponential CS-1, CS-pair and TERGM-logdegree fits. Bin numbers
-#'   count UTC ten-minute intervals from 1 January 1970.
+#'   count UTC ten-minute intervals from 1 January 1970. For wider fitted
+#'   bins, the latest snapshot for each package in a bin is retained.
+#' @param bin_width Number of seconds per UTC bin in the numerical cache.
+#'   Use 3600 for the paper and 600 for the earlier ten-minute caches.
+#' @param upstream_history Optional sparse list or path to an NPZ with
+#'   zero-based `ptr` event offsets, zero-based `family` IDs in
+#'   `actor_selection/families.json` order, and positive integer `count` values. The paper counts completed hours
+#'   with a dependency edit, over the current direct dependencies of each
+#'   family and the previous seven days. The two-component likelihood
+#'   estimates one coefficient on `log1p(count)` for existing-line selection.
 #' @param window Estimation window: 2020--2023 (`train`) or 2020--2025 (`full`).
 #' @param starts Number of deterministic optimisation starts, at least two.
 #' @param control Additional `optim` controls. `polish_tol` optionally sets
@@ -141,16 +147,18 @@ NULL
 .cran_directed_pairs <- function(m) {
   file<-file.path(m$path,'hawkesNet_cache','directed_pairs.rds')
   if(file.exists(file))return(readRDS(file))
-  d<-cran_graph_data(m$path,'2020-01-01')
+  d<-cran_graph_data(m$path,'2020-01-01',bin_width=m$bin_width)
   updates<-d$records[vapply(d$records,function(r)r$time>=d$origin,FALSE)]
   groups<-.cran_json(file.path(m$path,'cs2_paired_20260924/groups.json'))
   sources<-vapply(groups,`[[`,'','source');batches<-vapply(groups,`[[`,0L,'batch')
   stopifnot(length(updates)==m$n,identical(as.integer(m$gb),batches))
   x<-cran_directed_pair_cache(d$state,updates,sources,batches)
-  old<-.cran_npz(file.path(m$path,'cs2_paired_20260924/pairs.npz'))$values
-  # Candidate identities and the old undirected scores are independently
-  # checked before adopting the new directed scores.
-  stopifnot(nrow(x$values)==nrow(old),max(abs(x$values[,c(1,11:13,8:10)]-old))<1e-9)
+  reference <- file.path(m$path, 'cs2_paired_20260924/pairs.npz')
+  if (file.exists(reference)) {
+    old <- .cran_npz(reference)$values
+    stopifnot(nrow(x$values) == nrow(old),
+              max(abs(x$values[, c(1, 11:13, 8:10)] - old)) < 1e-9)
+  }
   obs<-x$observed
   key<-function(group,features,birth)apply(cbind(group,features,birth),1,function(z)paste(sprintf('%.12g',z),collapse='/'))
   ak<-key(m$ag,m$XA,m$a$added_birth)
@@ -172,7 +180,7 @@ NULL
   raw <- file.path(folder,paste0(stem,".bin"))
   if(file.exists(file) && file.exists(raw)) x <- readRDS(file) else {
     dir.create(folder,recursive=TRUE,showWarnings=FALSE)
-    d <- cran_graph_data(m$path,"2020-01-01")
+    d <- cran_graph_data(m$path,"2020-01-01",bin_width=m$bin_width)
     records <- d$records[vapply(d$records,function(r)r$time>=d$origin,FALSE)]
     stopifnot(length(records)==m$n)
     temporary <- tempfile(stem,tmpdir=folder)
@@ -268,7 +276,7 @@ NULL
   diamond<-m$law %in% c("CS-pair-diamond","CS-pair-add","CS-pair-migration-add")
   file<-file.path(m$path,"hawkesNet_cache",if(diamond)"triangle_diamond_pairs_v2.rds"else"triangle_pairs_v1.rds")
   if(file.exists(file)) x<-readRDS(file) else {
-    d<-cran_graph_data(m$path,"2020-01-01")
+    d<-cran_graph_data(m$path,"2020-01-01",bin_width=m$bin_width)
     take<-vapply(d$records,function(r)r$time>=d$origin,FALSE)
     stopifnot(sum(take)==m$n)
     x<-cran_triangle_pair_cache(d$state,d$records[take],sources,as.integer(m$gb),diamond)
@@ -310,14 +318,19 @@ cran_update_data <- function(path,
                                                     "pattern_preferences", "shared_consumer",
                                                     "pair_channels"),
                              migration_degree = FALSE, pair_proposals = NULL,
-                             pair_max_states = 262144, mixture = NULL, people = NULL) {
+                             pair_max_states = 262144, mixture = NULL, people = NULL,
+                             bin_width = getOption('cran.sensitivity.width', 600L),
+                             upstream_history = NULL) {
   law<-if(identical(law,"CS-pair-migration"))"CS-pair"else match.arg(law);path<-normalizePath(path,mustWork=TRUE)
   m<-new.env(parent=emptyenv());m$path<-path;m$law<-law;m$pa<-law=="PA";m$undir<-law=="CS-1U"
+  m$bin_width <- .cran_bin_width(bin_width)
   m$term_specification <- match.arg(term_specification)
   if (is.null(mixture)) {
     mixture <- if (m$term_specification == "motif_free") "two_component" else "single"
   }
   m$mixture <- match.arg(mixture, c("single", "two_component"))
+  if (!is.null(upstream_history) && m$mixture != "two_component")
+    stop("Upstream edit history requires a two-component update law")
   tergm <- law %in% c("TERGM", "TERGM-logdegree")
   m$weights<-if(m$undir&&missing(weights))"logistic"else match.arg(weights)
   m$exponential<-!m$pa&&!m$undir&&!tergm&&m$weights=="exponential"
@@ -329,7 +342,7 @@ cran_update_data <- function(path,
        !m$term_specification %in% c("shared_consumer","motif_free") ||
        m$mixture!="two_component" || (!tergm && (!m$exponential || m$proposal_means!="covariate")))
       stop("Personnel terms require CS-1, CS-pair or TERGM-logdegree with motif_free terms, two_component mixture and covariate exponential CS weights")
-    people <- .cran_validate_people(people)
+    people <- .cran_people_for_bins(.cran_validate_people(people), m$bin_width)
   }
   paired_additions<-law %in% c("CS-pair-triangle","CS-pair-diamond","CS-pair-add","CS-pair-migration-add")
   if(is.null(pair_proposals))pair_proposals<-if(paired_additions&&m$term_specification=='pair_channels')'capped2'else'single'
@@ -383,7 +396,9 @@ cran_update_data <- function(path,
     groups<-.cran_json(file.path(path,"cs2_paired_20260924/groups.json"));sources<-vapply(groups,`[[`,"","source")
     stopifnot(length(sources)==m$ng,identical(as.integer(m$gb),vapply(groups,`[[`,0L,"batch")))
     pub<-.cran_publications(path);family<-sub("@[^@]+$","",pub$name);first<-tapply(pub$epoch,family,min)
-    source_family<-sub("@[^@]+$","",sources);born<-floor(pub$epoch[match(sources,pub$name)]/600);family_born<-floor(first[source_family]/600)
+    source_family <- sub("@[^@]+$", "", sources)
+    born <- floor(pub$epoch[match(sources, pub$name)] / m$bin_width)
+    family_born <- floor(first[source_family] / m$bin_width)
     if(anyNA(born)||anyNA(family_born))stop("Missing release-class publication evidence")
     newpackage<-!m$old&born==family_born;newmajor<-!m$old&!newpackage
     m$ZA<-cbind(1,newpackage,newmajor,log1p(drop(a$group_outdegree)));m$ZD<-cbind(1,log1p(drop(a$group_outdegree)))
@@ -465,7 +480,7 @@ cran_update_data <- function(path,
     if(law=="CS-1") {
       file <- file.path(path,"hawkesNet_cache/migration_old_degree_v1.rds")
       if(file.exists(file))degree <- readRDS(file) else {
-        d <- cran_graph_data(path,"2020-01-01")
+        d <- cran_graph_data(path,"2020-01-01",bin_width=m$bin_width)
         records <- d$records[vapply(d$records,function(r)r$time>=d$origin,FALSE)]
         degree <- cran_migration_degree_cache(d$state,records,sources,as.integer(m$gb))
         saveRDS(degree,file)
@@ -483,6 +498,9 @@ cran_update_data <- function(path,
     m$pair_union_complexity<-cran_pair_union_complexity(m$pair_union_plan)
   }
   m$release_data<-.cran_npz(file.path(path,"actor_selection/risk_sets.npz"))
+  if (is.character(upstream_history) && length(upstream_history) == 1L)
+    upstream_history <- .cran_npz(upstream_history)
+  if (!is.null(upstream_history)) m$release_data$upstream_history <- upstream_history
   m$families<-length(.cran_json(file.path(path,"actor_selection/families.json")))
   if(!is.null(people)) .cran_attach_people(m,people,sources)
   class(m)<-"cran_update_data";m
@@ -532,10 +550,29 @@ fit_cran_release<-function(data,window=c('train','full'),parameters=NULL,control
  value
 }
 .cran_add_sum_uncached<-function(m,beta,age){a<-m$a;n<-m$n;ng<-m$ng
- if(m$pa){order<-order(a$update_batch);order<-order[a$update_batch[order]<n];ub<-a$update_batch[order];uo<-a$update_old_degree[order];un<-a$update_new_degree[order];bt<-a$update_birth[order]
-  val<-function(d,b)exp(beta[1]*log1p(pmax(d,0))+age*b);wi<-val(a$initial_degree,a$initial_birth);wo<-val(uo,bt)*(uo>=0);wn<-val(un,bt)
-  prefix<-function(fi,fo,fn)(sum(wi*fi)+cumsum(.cran_sum(ub,wn*fn-wo*fo,n)))[m$gb+1L]
-  S<-prefix(1,1,1);G<-matrix(0,ng,m$na);G[,1]<-prefix(log1p(a$initial_degree),log1p(pmax(uo,0)),log1p(un));B<-prefix(a$initial_birth,bt,bt)
+ # With motif coefficients fixed at zero the base weights depend only on
+ # degree and age. The candidate corrections below still apply unchanged.
+ fast_sum <- isTRUE(getOption("cran.sensitivity.fast_sum", !is.null(m$bin_width) && m$bin_width > 600L))
+ degree_only <- fast_sum && m$exponential && !m$undir && all(beta[1:4] == 0) &&
+   all(m$lower[m$ia[1:4]] == 0 & m$upper[m$ia[1:4]] == 0)
+ if (m$pa || degree_only) {
+  popularity <- if (m$pa) 1L else match("popularity_add", m$namesA)
+  order <- order(a$update_batch)
+  order <- order[a$update_batch[order] < n]
+  ub <- a$update_batch[order]
+  uo <- a$update_old_degree[order]
+  un <- a$update_new_degree[order]
+  bt <- a$update_birth[order]
+  weight <- function(degree, birth) exp(beta[popularity] * log1p(pmax(degree, 0)) + age * birth)
+  wi <- weight(a$initial_degree, a$initial_birth)
+  wo <- weight(uo, bt) * (uo >= 0)
+  wn <- weight(un, bt)
+  prefix <- function(fi, fo, fn)
+    (sum(wi * fi) + cumsum(.cran_sum(ub, wn * fn - wo * fo, n)))[m$gb + 1L]
+  S <- scale <- prefix(1, 1, 1)
+  G <- matrix(0, ng, m$na)
+  G[, popularity] <- prefix(log1p(a$initial_degree), log1p(pmax(uo, 0)), log1p(un))
+  B <- prefix(a$initial_birth, bt, bt)
  }else{rp<-if(m$undir)c(beta[1],beta[2],beta[2],beta[3],beta[3],beta[4],0,beta[5],age)else if(m$exponential)c(0,beta[1],0,beta[2],0,beta[3:5],age)else c(beta[1:8],age)
   raw<-cran_candidate_sum(m$cache,rp,m$undir,exponential=m$exponential);S<-raw[,1];G<-matrix(0,ng,m$na);B<-raw[,10]
   if(m$exponential){G[,1:5]<-raw[,c(3,5,7:9)];scale<-raw[,11]}else if(m$undir)G[,1:5]<-cbind(raw[,2],raw[,3]+raw[,4],raw[,5]+raw[,6],raw[,7],raw[,9])else G[,1:8]<-raw[,2:9]

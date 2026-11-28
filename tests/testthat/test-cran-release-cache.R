@@ -25,3 +25,30 @@ test_that('release selection cache preserves both component probabilities and al
   changed <- first;changed[5] <- changed[5]+.1
   expect_error(cran_release_mixture_cached(cache,changed,second),'Stale release selection cache')
 })
+
+test_that("upstream history tilts existing-line probabilities and their score", {
+  data <- list(time = 2, new_count = 0,
+               initial = rbind(c(0, 0, 0, 0, 0, 0), c(1, 0, 0, 0, 0, 0)),
+               changes = matrix(numeric(), 0, 6), change_ptr = c(0, 0),
+               selected = matrix(c(1, 1, 2), 1), selected_ptr = c(0, 1))
+  rates <- c(.2, .4, .8)
+  baseline <- c(log(rates), rep(0, 12))
+  plain <- cran_release_mixture_cached(
+    cran_release_mixture_cache(data, baseline, 2L), baseline, baseline
+  )[[1]]
+  data$upstream_history <- list(ptr = c(0, 1), family = 0, count = 3)
+  evaluate <- function(eta) {
+    p <- c(baseline, eta)
+    cran_release_mixture_cached(cran_release_mixture_cache(data, p, 2L), p, p)[[1]]
+  }
+  zero <- evaluate(0)
+  expect_equal(zero$loglik, plain$loglik)
+  expect_equal(zero$gradient[, 1:15, drop = FALSE], plain$gradient)
+  tilted <- evaluate(1)
+  selected_rate <- rates[3] / (2 * (1 + 4))
+  expect_equal(tilted$loglik,
+               -sum(rates) - log1p(-exp(-sum(rates))) + log(expm1(selected_rate)))
+  expect_equal(tilted$gradient[1, 16],
+               selected_rate / -expm1(-selected_rate) * (-4 / 5) * log(4))
+  expect_identical(data$upstream_history$count, 3)
+})

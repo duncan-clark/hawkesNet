@@ -5,6 +5,9 @@
   edge_count <- length(m$names)
   release_names <- c("log_new_package_proposals", "log_major_proposals", "log_update_proposals",
     paste0(rep(c("major", "update"), each=6), "_", rep(c("age", "age_squared", "in1", "out1", "in2", "out2"), 2)))
+  if (!is.null(m$release_data$upstream_history))
+    release_names <- c(release_names, "upstream_7_days")
+  release_count <- length(release_names)
   edge_shifts <- list(mixture_add_shift=if(m$law %in% c("TERGM", "TERGM-logdegree"))1L else m$rateA[1],
     mixture_delete_shift=if(m$law %in% c("TERGM", "TERGM-logdegree"))11L else m$rateD[1])
   if(!is.null(m$meanP) && m$lower[m$meanP]<m$upper[m$meanP])
@@ -14,11 +17,11 @@
   shift_names <- c("mixture_new_shift", "mixture_major_shift", "mixture_update_shift", names(edge_shifts), "mixture_logit")
   joint_names <- c(m$names, paste0("release_",release_names), shift_names)
   # Component 2 has at least as many new-package proposals, fixing label order.
-  lower <- c(m$lower, rep(-15,3), rep(-Inf,12), 0, rep(-4,length(shift_names)-2), -6)
-  upper <- c(m$upper, rep(5,3), rep(Inf,12), rep(4,length(shift_names)-1), 6)
+  lower <- c(m$lower, rep(-15,3), rep(-Inf,release_count-3L), 0, rep(-4,length(shift_names)-2), -6)
+  upper <- c(m$upper, rep(5,3), rep(Inf,release_count-3L), rep(4,length(shift_names)-1), 6)
   list(names=joint_names, lower=lower, upper=upper, edge=seq_len(edge_count),
-    release=edge_count+seq_len(15L), release_names=release_names,
-    shift=setNames(edge_count+15L+seq_along(shift_names),shift_names), edge_shifts=edge_shifts)
+    release=edge_count+seq_len(release_count), release_names=release_names,
+    shift=setNames(edge_count+release_count+seq_along(shift_names),shift_names), edge_shifts=edge_shifts)
 }
 
 .cran_mixture_components <- function(m,parameters,layout=.cran_mixture_layout(m)) {
@@ -43,7 +46,7 @@
 
 .cran_mixture_release <- function(m,parts) {
   prefix <- if(is.null(m$mixture_upto))0L else m$mixture_upto
-  coefficients <- as.numeric(parts$release[[1]][4:15])
+  coefficients <- as.numeric(parts$release[[1]][-(1:3)])
   cached <- m$mixture_release_cache
   if(is.null(cached)||!identical(cached$coefficients,coefficients)||cached$prefix!=prefix){
     prepared <- cran_release_mixture_cache(m$release_data,parts$release[[1]],m$families,prefix)
@@ -78,14 +81,21 @@
 
 .cran_mixture_start <- function(m,window,previous=NULL,batch_probability=.25,rate_ratio=4) {
   layout <- .cran_mixture_layout(m)
-  if(inherits(previous,"cran_update_fit")&&!is.null(previous$mixture_parameters))
-    return(.cran_parameters(previous$mixture_parameters,layout$names,"mixture warm start"))
-  if(is.numeric(previous)&&length(previous)==length(layout$names))
-    return(.cran_parameters(previous,layout$names,"mixture warm start"))
+  previous_mixture <- if (inherits(previous, "cran_update_fit")) previous$mixture_parameters else previous
+  history <- "release_upstream_7_days"
+  if (history %in% layout$names && is.numeric(previous_mixture) &&
+      length(previous_mixture) == length(layout$names) - 1L &&
+      setequal(names(previous_mixture), setdiff(layout$names, history)))
+    previous_mixture <- c(previous_mixture, release_upstream_7_days = 0)
+  if (is.numeric(previous_mixture) && length(previous_mixture) == length(layout$names))
+    return(.cran_parameters(previous_mixture, layout$names, "mixture warm start"))
+  if (inherits(previous, "cran_update_fit") && !is.null(previous_mixture))
+    stop("The supplied mixture fit has different active parameters")
   edge <- if(inherits(previous,"cran_update_fit"))previous$parameters else
     if(is.numeric(previous))previous else .cran_old_start(m,window)
   release <- if(inherits(previous,"cran_update_fit"))previous$release_parameters else .cran_release_parameters(m,window)
   if(length(edge)!=length(m$names)||length(release)!=15L)stop("Mixture warm start must supply the base edge and release parameters")
+  if (length(layout$release) == 16L) release <- c(release, 0)
   p <- setNames(numeric(length(layout$names)),layout$names)
   p[layout$edge] <- edge
   p[layout$release] <- release
@@ -132,7 +142,7 @@
   raw <- .cran_mixture_loglik(m,initial,TRUE)
   scales <- pmin(100,pmax(.001,1/sqrt(colMeans(raw$gradient[take,,drop=FALSE]^2)+1e-10)))
   projected <- function(p)max(abs(.cran_projected(p,gradient(p),layout$lower,layout$upper)))
-  release_preferences <- layout$release[4:15]
+  release_preferences <- layout$release[-(1:3)]
   optimize_rates <- function(start) {
     lower <- layout$lower
     upper <- layout$upper
@@ -152,7 +162,7 @@
     score <- -colMeans(raw$gradient[take,release_preferences,drop=FALSE])
     if(max(abs(score))<=tolerance)return(p)
     if(exact_hessian){
-      information <- matrix(0,12L,12L)
+      information <- matrix(0,length(release_preferences),length(release_preferences))
       for(j in seq_along(release_preferences)){
         coordinate <- release_preferences[j]
         step <- 1e-5*max(1,abs(p[coordinate]))
@@ -182,9 +192,7 @@
     start <- if(supplied&&i<=length(parameters)).cran_mixture_start(m,window,parameters[[i]])else initial
     if(i>1L&&!supplied){
       start <- .cran_mixture_start(m,window,parameters,batch_probability=.4,rate_ratio=2.5)
-      if((inherits(parameters,"cran_update_fit")&&!is.null(parameters$mixture_parameters))||
-         (is.numeric(parameters)&&length(parameters)==length(layout$names)))
-        start <- initial+.05*scales*sin(seq_along(initial)*i)
+      if (identical(start, initial)) start <- initial + .05 * scales * sin(seq_along(initial) * i)
     }
     start <- pmin(layout$upper,pmax(layout$lower,start))
     fit <- list(par=start,convergence=0L)
@@ -213,17 +221,19 @@
   native_shifts <- setNames(numeric(4),c("mixture_add_shift","mixture_delete_shift","mixture_migration_shift","mixture_pair_shift"))
   native_shifts[names(layout$edge_shifts)] <- parameters[layout$shift[names(layout$edge_shifts)]]
   native_release_shifts <- parameters[layout$shift[c("mixture_new_shift","mixture_major_shift","mixture_update_shift","mixture_logit")]]
+  native_release <- lapply(parts$release, function(p) setNames(p[1:15], layout$release_names[1:15]))
+  history_index <- match("release_upstream_7_days", layout$names, nomatch = 0L)
   prediction <- lapply(c(2024L,2025L),function(year){
     use <- m$year==year
     list(year=year,updates=sum(use),edge_loglik=sum(raw$edge[use]),release_loglik=sum(raw$release[use]),update_loglik=sum(raw$loglik[use]))
   })
   names(prediction) <- c("2024","2025")
   bound <- abs(parameters-layout$lower)<1e-5 | abs(parameters-layout$upper)<1e-5
-  structure(list(law=m$law,window=window,
+  fit <- structure(list(law=m$law,window=window,
     parameters=c(setNames(parts$edge[[1]],m$names),native_shifts),
-    release_parameters=c(setNames(parts$release[[1]],layout$release_names),native_release_shifts),
+    release_parameters=c(native_release[[1]],native_release_shifts),
     mixture_parameters=parameters,mixture="two_component",mixture_probability=stats::plogis(parts$logit),
-    component_parameters=list(edge=lapply(parts$edge,setNames,m$names),release=lapply(parts$release,setNames,layout$release_names)),
+    component_parameters=list(edge=lapply(parts$edge,setNames,m$names),release=native_release),
     parameter_count=sum(layout$lower<layout$upper),edge_loglik=sum(raw$edge[take]),update_loglik=sum(raw$loglik[take]),
     predictive=prediction,standard_error=setNames(rep(NA_real_,length(parameters)),layout$names),
     bound_parameters=layout$names[bound & layout$lower<layout$upper],fixed_parameters=layout$names[layout$lower==layout$upper],
@@ -235,4 +245,6 @@
     shared_people=!is.null(m$shared_people),
     specification="Two-component complete-update mixture; shared structural preferences; component-specific release and edit rates; exact likelihood"),
     class="cran_update_fit")
+  if (history_index) fit$upstream_edit_history <- c(upstream_7_days = unname(parameters[history_index]))
+  fit
 }

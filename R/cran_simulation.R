@@ -9,6 +9,8 @@
 #' update, with nonempty conditioning performed within the selected component.
 #' @param path CRAN application cache directory.
 #' @param date UTC date whose preceding graph is required.
+#' @param bin_width Number of seconds per UTC bin in the cache. Use 3600
+#'   for the paper and 600 for earlier ten-minute caches.
 #' @param people Optional dated personnel data as in [cran_update_data()].
 #'   The graph stores package personnel as of the forecast origin. Simulations
 #'   hold these sets fixed, inherit them for new majors of existing families,
@@ -24,6 +26,8 @@
 NULL
 .cran_check_fit<-function(fit){
  if(!is.character(fit$law)||length(fit$law)!=1L)stop('Invalid CRAN update-law fit')
+ if (!isTRUE(all(fit$upstream_edit_history == 0)))
+   stop('Upstream edit history requires the paper forecast workflow')
  if(!is.null(fit$mixture)&&!fit$mixture %in% c('single','two_component'))stop('Invalid CRAN mixture specification')
  mixture<-identical(fit$mixture,'two_component')
  if(!is.null(fit$pair_proposals)&&!fit$pair_proposals %in% c('single','poisson','capped2'))stop('Invalid pair proposal law')
@@ -95,9 +99,18 @@ NULL
   }
  };records
 }
+.cran_bin_width <- function(width) {
+  if (!is.numeric(width) || length(width) != 1L || !is.finite(width) ||
+      width < 600 || width %% 600 != 0 || 86400 %% width != 0)
+    stop("bin_width must be a multiple of 600 seconds that divides a UTC day")
+  as.integer(width)
+}
+
 #' @rdname cran_simulation
 #' @export
-cran_graph_data<-function(path,date='2025-01-01',people=NULL){
+cran_graph_data<-function(path,date='2025-01-01',people=NULL,
+                          bin_width=getOption('cran.sensitivity.width',600L)){
+ bin_width <- .cran_bin_width(bin_width)
  path<-normalizePath(path,mustWork=TRUE);when<-as.POSIXct(date,tz='UTC');cutoff<-as.numeric(when);epoch0<-1546300800
  if(length(cutoff)!=1L||!is.finite(cutoff))stop('date must identify one valid UTC forecast origin')
  publications<-.cran_publications(path)
@@ -109,7 +122,7 @@ cran_graph_data<-function(path,date='2025-01-01',people=NULL){
  nodes<-utils::read.csv(gzfile(file.path(path,'summaries',paste0(snap,'_nodes.csv.gz'))),stringsAsFactors=FALSE)$node
  edges<-utils::read.csv(gzfile(file.path(path,'summaries',paste0(snap,'_edges.csv.gz'))),stringsAsFactors=FALSE)
  first<-publications$epoch[match(nodes,publications$name)];if(anyNA(first))stop('Missing publication time in snapshot')
- state<-list(names=nodes,birth=(floor(first/600)*600-epoch0)/86400,clock=(first-epoch0)/86400,edges=cbind(match(edges$source,nodes)-1L,match(edges$target,nodes)-1L))
+ state<-list(names=nodes,birth=(floor(first/bin_width)*bin_width-epoch0)/86400,clock=(first-epoch0)/86400,edges=cbind(match(edges$source,nodes)-1L,match(edges$target,nodes)-1L))
  if(anyNA(state$edges))stop('Snapshot edges reference absent nodes')
  records<-.cran_records(path,publications);time<-(cutoff-epoch0)/86400;after<-(as.numeric(as.POSIXct(paste0(snap,' 23:59:59'),tz='UTC'))-epoch0)/86400
  g<-cran_graph_create(state);take<-vapply(records,function(r)r$time>after&&r$time<time,FALSE)

@@ -50,13 +50,19 @@ An update contains the union of groups proposed at least once. Use
 probability, including the contributions of overlapping groups.
 [Grouped proposals](inst/examples/NETWORK_UPDATES.md#arbitrary-poisson-edit-set-proposals)
 
-## Refit the CRAN application
+## Reproduce the paper
 
-Use `cran_update_data()` and `fit_cran_updates()` for the directed
-package-dependency network. The workflow also provides release-type Hawkes
-timing, conditional forward simulations and joint forecasts. It uses prepared
-CRAN caches and a publication warehouse. Graph import requires the `sqlite3`
-command-line utility. [CRAN workflow guide](inst/cran/README.md)
+The [reproduction guide](reproduction/README.md) covers the theory figures,
+simulation studies and hourly CRAN dependency analysis. Start with the
+synthetic smoke run for a data-free check.
+
+```sh
+sh reproduction/simulation/run.sh /path/to/smoke-output --smoke
+```
+
+For the CRAN likelihood, see [the package API guide](inst/cran/README.md).
+The paper workflow reconstructs the required caches from a dated metadata
+snapshot and runs the timing, complete-update and forecast analyses.
 
 ## Archived studies
 

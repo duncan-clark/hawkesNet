@@ -4,6 +4,8 @@
 #' size, M1 adds topology at occurrence and M2 revises amplitudes as topology
 #' changes. The temporal kernel is held fixed across these specifications.
 #' @param path Existing CRAN application cache directory.
+#' @param calendar Optional numeric daily baseline profile starting on 1
+#'   January 2019. If NULL, read `current_fits/calendar_values.csv` in `path`.
 #' @param data Prepared timing data, including daily `calendar` values from
 #'   1 January 2019. For calendar effects also supply integer `calendar_phase`
 #'   of the same length: 0 for ordinary days, 1 for breaks, 2 for reopening.
@@ -13,9 +15,8 @@
 #'   named vectors are reordered by name. In fitting, NULL supplies a default start.
 #' @param model `M0` uses two exponentials and unit amplitudes; `batch` (or
 #'   `M1a`) adds batch size; `M1` adds initial topology; `M2` adds later topology.
-#'   The manuscript aliases `M1b` and `M1c` automatically use separate
-#'   release-type effects for both kernels, without and with initial topology.
-#'   For the manuscript M2 also set `release_types=TRUE, type_by_kernel=TRUE`.
+#'   For the two-exponential variants, `M1b` and `M1c` automatically use
+#'   separate release-type effects for both kernels. `M1c` adds initial topology.
 #'   `Poisson` and `one_exponential` provide unmarked timing controls.
 #' @param release_types Use class-specific excitation for each releasing line.
 #'   In the likelihood and fit, append `log_amp_new_package` and
@@ -40,8 +41,8 @@
 #'   `simulation_model`, ready for [simulate_cran_joint()]. The calendar
 #'   conditions on all supplied phase labels, including any future break dates.
 #'   The endpoint intensity is NA
-#'   when the calendar ends exactly at the window boundary. Search bounds
-#'   follow the manuscript and are numerical constraints, not penalties.
+#'   when the calendar ends exactly at the window boundary. The paper's
+#'   hourly recording model uses the timing runner in the source repository.
 #' @section Data format:
 #' `times` are strictly increasing days since 2019. `initial` holds initial
 #' family log-degree summaries. `tz`, `tw`, `tx`, `tu` hold each releasing
@@ -61,12 +62,13 @@
 NULL
 #' @rdname cran_timing
 #' @export
-cran_timing_data<-function(path,release_types=FALSE){
+cran_timing_data<-function(path,release_types=FALSE,calendar=NULL){
  root<-file.path(path,'excitation_exploration_20260923/family_source_package')
  rd<-function(n)utils::read.csv(gzfile(file.path(root,paste0(n,'.csv.gz'))))
  b<-utils::read.csv(gzfile(file.path(path,'batches.csv.gz')));tr<-rd('triggers');ch<-rd('degree_changes');packages<-rd('packages')
  n<-nrow(b);logn<-log(tabulate(tr$batch+1L,n));tr$log_count<-logn[tr$batch+1L]
- ans<-list(times=b$time,initial=log1p(packages$initial_degree),tz=log1p(tr$degree),tw=tr$weight,tx=tr$log_count,tu=as.integer(tr$package),tp=as.integer(c(0,cumsum(tabulate(tr$batch+1L,n)))),cz=log1p(ch$degree),cu=as.integer(ch$package),cp=as.integer(c(0,cumsum(tabulate(ch$batch+1L,n)))),calendar=utils::read.csv(file.path(path,'current_fits/calendar_values.csv'))$value)
+ if (is.null(calendar)) calendar <- utils::read.csv(file.path(path, 'current_fits/calendar_values.csv'))$value
+ ans<-list(times=b$time,initial=log1p(packages$initial_degree),tz=log1p(tr$degree),tw=tr$weight,tx=tr$log_count,tu=as.integer(tr$package),tp=as.integer(c(0,cumsum(tabulate(tr$batch+1L,n)))),cz=log1p(ch$degree),cu=as.integer(ch$package),cp=as.integer(c(0,cumsum(tabulate(ch$batch+1L,n)))),calendar=calendar)
  if(release_types){
    members<-utils::read.csv(gzfile(file.path(path,'members.csv.gz')))
    member_key<-paste(members$batch,sub('@[^@]+$','',members$package))

@@ -20,7 +20,9 @@ cran_update_data(
   pair_proposals = NULL,
   pair_max_states = 262144,
   mixture = NULL,
-  people = NULL
+  people = NULL,
+  bin_width = getOption("cran.sensitivity.width", 600L),
+  upstream_history = NULL
 )
 
 fit_cran_release(
@@ -46,8 +48,8 @@ fit_cran_updates(
 caches (\code{marks}, \code{actor_selection}, \code{cs_popularity_20260924}). The importer
 reads the legacy NPY/NPZ format directly using R and C++; Python is not used.}
 
-\item{law}{\code{PA}, \code{CS-1}, \code{CS-pair} or \code{TERGM-logdegree} for the paper.
-Earlier CRAN diagnostics also use \verb{CS-1U}, \code{CS-pair-triangle},
+\item{law}{\code{PA}, \code{CS-1} or \code{CS-pair} for the paper.
+Other analyses use \code{TERGM-logdegree}, \verb{CS-1U}, \code{CS-pair-triangle},
 \code{CS-pair-diamond}, \code{CS-pair-add}, \code{CS-pair-migration-add} and \code{TERGM}
 with explicit exploratory term specifications.}
 
@@ -112,7 +114,18 @@ Release and edge parameters are fitted jointly for this specification.}
 \item{people}{Optional dated personnel data with columns bin, package
 and people (integer person IDs per package). Available for the
 motif-free two-component exponential CS-1, CS-pair and TERGM-logdegree fits. Bin numbers
-count UTC ten-minute intervals from 1 January 1970.}
+count UTC ten-minute intervals from 1 January 1970. For wider fitted
+bins, the latest snapshot for each package in a bin is retained.}
+
+\item{bin_width}{Number of seconds per UTC bin in the numerical cache.
+Use 3600 for the paper and 600 for the earlier ten-minute caches.}
+
+\item{upstream_history}{Optional sparse list or path to an NPZ with
+zero-based \code{ptr} event offsets, zero-based \code{family} IDs in
+\code{actor_selection/families.json} order, and positive integer \code{count} values. The paper counts completed hours
+with a dependency edit, over the current direct dependencies of each
+family and the previous seven days. The two-component likelihood
+estimates one coefficient on \code{log1p(count)} for existing-line selection.}
 
 \item{data}{An object returned by \code{cran_update_data}.}
 
@@ -141,15 +154,12 @@ Exact complete-update likelihoods for the CRAN application. The release law
 selects births and releasing major lines. Each existing releasing line must
 change at least one edge; a newly born line may have no edges. All changes in
 a recorded bundle are simultaneous. Addition and deletion coefficients,
-including age decay, are separate. The manuscript uses \code{PA}, \code{CS-1},
-\code{CS-pair} and \code{TERGM-logdegree}. The default specification uses motif-free
-weights and a two-component mixture. CS-pair proposes migrations jointly;
-transitive triples, open diamonds and shared-consumer rectangles are
-reserved for goodness-of-fit checks. The CS laws and TERGM also accept
-dated shared-personnel covariates through \code{people}.
+including age decay, are separate. The paper uses \code{PA}, \code{CS-1} and
+\code{CS-pair} with motif-free weights and a two-component mixture. CS-pair
+proposes migrations jointly. The CS laws accept dated shared-personnel
+covariates through \code{people}.
 }
 \details{
-For fitting the paper models, select \code{law} and supply \code{people} for the
-CS and TERGM laws. See the installed \code{cran/README.md} guide for the cache
-layout and the workflow from fit to forecast.
+For the paper, use hourly caches, dated personnel for the CS laws, and
+the seven-day upstream edit covariate supplied by \code{upstream_history}.
 }

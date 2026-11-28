@@ -1,3 +1,8 @@
+# hawkesNet 0.4.0
+
+* The CRAN likelihood supports hourly caches and a jointly estimated seven-day upstream edit term in the two-component update law.
+* The Git checkout includes scripts for the paper's simulation studies and hourly CRAN data preparation, estimation and diagnostics.
+
 # hawkesNet 0.3.0
 
 * The package focuses on the paper's complete-update reference models, grouped Poisson proposals and CRAN application. The archived package revision supports studies that use addition-only growth, older CS mark laws, RHEM, dyadic Hawkes models and standalone event-time tools. See `archive/README.md` for the revision and study locations.

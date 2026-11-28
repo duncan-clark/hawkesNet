@@ -20,3 +20,4 @@ ethereum_study_results_*/
 src/*.o
 src/*.so
 src/*.dll
+__pycache__/

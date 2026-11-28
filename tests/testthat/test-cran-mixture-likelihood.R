@@ -59,3 +59,15 @@ test_that('named mixture vectors are matched by coefficient rather than position
   bad <- p;names(bad)[2] <- names(bad)[1]
   expect_error(.cran_mixture_components(m,bad),'Names of joint mixture parameters')
 })
+
+test_that("a history fit can start from the nested mixture", {
+  data <- list(names = c("log_m_add", "log_m_delete"), lower = rep(-12, 2),
+               upper = rep(4, 2), rateA = 1L, rateD = 2L, law = "PA")
+  previous <- setNames(rep(.1, length(.cran_mixture_layout(data)$names)),
+                       .cran_mixture_layout(data)$names)
+  data$release_data <- list(upstream_history = list())
+  fit <- structure(list(mixture_parameters = previous), class = "cran_update_fit")
+  start <- .cran_mixture_start(data, "train", fit)
+  expect_equal(start[names(previous)], previous)
+  expect_identical(start[["release_upstream_7_days"]], 0)
+})

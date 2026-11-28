@@ -1,4 +1,4 @@
-# Fit the manuscript's motif-free complete-update laws on an existing cache.
+# Refit the earlier ten-minute complete-update comparison.
 args <- commandArgs(trailingOnly=TRUE)
 if(length(args)!=3L) stop("Usage: refit_primary.R CRAN_CACHE OUTPUT_DIRECTORY PERSONNEL_RDS")
 suppressPackageStartupMessages(library(hawkesNet))

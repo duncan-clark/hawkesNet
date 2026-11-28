@@ -6,7 +6,12 @@
 \alias{simulate_cran_updates}
 \title{Prepare and simulate CRAN graphs}
 \usage{
-cran_graph_data(path, date = "2025-01-01", people = NULL)
+cran_graph_data(
+  path,
+  date = "2025-01-01",
+  people = NULL,
+  bin_width = getOption("cran.sensitivity.width", 600L)
+)
 
 simulate_cran_updates(
   state,
@@ -25,6 +30,9 @@ simulate_cran_updates(
 The graph stores package personnel as of the forecast origin. Simulations
 hold these sets fixed, inherit them for new majors of existing families,
 and assign empty sets to newly simulated package families.}
+
+\item{bin_width}{Number of seconds per UTC bin in the cache. Use 3600
+for the paper and 600 for earlier ten-minute caches.}
 
 \item{state}{A portable list containing names, birth days, family clocks and
 a zero-based directed edge matrix, or a native graph pointer.}

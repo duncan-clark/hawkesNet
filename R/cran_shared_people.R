@@ -21,6 +21,14 @@
   people
 }
 
+.cran_people_for_bins <- function(people, bin_width) {
+  width <- bin_width %/% 600L
+  if (width == 1L) return(people)
+  people$bin <- people$bin %/% width * width
+  keep <- !duplicated(data.frame(bin = people$bin, package = people$package), fromLast = TRUE)
+  lapply(people[c("bin", "package", "people")], `[`, keep)
+}
+
 .cran_attach_people <- function(m, people, sources) {
   tergm <- m$law=="TERGM-logdegree"
   stopifnot(tergm || (m$law %in% c("CS-1","CS-pair") && m$exponential &&
@@ -34,7 +42,7 @@
   fixed <- match(intersect(fixed,m$names),m$names)
   m$lower[fixed] <- m$upper[fixed] <- 0
   a <- m$a
-  data <- cran_graph_data(m$path,"2020-01-01")
+  data <- cran_graph_data(m$path,"2020-01-01",bin_width=m$bin_width)
   records <- Filter(function(r)r$time>=data$origin,data$records)
   stopifnot(length(records)==m$n)
   cache <- cran_shared_people_cache(data$state,records,sources,as.integer(m$gb),people)
