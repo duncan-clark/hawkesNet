@@ -1,6 +1,6 @@
 Package: hawkesNet
 Title: Likelihood and Simulation for Self-Exciting Network Updates
-Version: 0.4.0
+Version: 0.5.0
 Author: Duncan A. Clark
 Maintainer: Duncan A. Clark <dac6@williams.edu>
 Authors@R: 
@@ -9,8 +9,8 @@ Description: Simulates and fits marked point processes whose events are
     complete network updates. Provides normalized Poisson-proposal update
     laws, Hawkes timing models, and likelihood and simulation diagnostics.
     Includes directed package-dependency models with births, edge additions
-    and deletions, paired migrations, shared-person covariates, and finite
-    mixtures, alongside reference models for undirected birth and turnover.
+    and deletions, paired migrations, shared personnel and recent adoption
+    of new upstream versions, alongside reference models for undirected birth and turnover.
 License: MIT + file LICENSE
 URL: https://github.com/duncan-clark/hawkesNet
 BugReports: https://github.com/duncan-clark/hawkesNet/issues
@@ -22,9 +22,8 @@ Depends: R (>= 3.5.0)
 Imports:
     stats,
     utils,
-    Rcpp,
-    jsonlite
+    Rcpp
 Suggests: testthat (>= 3.0.0)
 LinkingTo: Rcpp
-SystemRequirements: C++17, sqlite3 (optional, for CRAN graph import)
+SystemRequirements: C++17
 Config/roxygen2/version: 8.0.0

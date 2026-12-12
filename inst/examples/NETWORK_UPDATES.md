@@ -66,8 +66,20 @@ matrix with at least two vertices. Times are strictly increasing in
 contributions, event intensities and the integrated intensity. It includes
 survival to the observation endpoint.
 
-`fit_network_updates(path, model)` fits all active parameters. Use `fixed` to
-hold named parameters constant and `starts` to supply a list of complete named
+`fit_network_updates(path, model)` fits all active parameters. With the short
+path above, estimate just the background rate `mu` to see how fitting works.
+The other parameters stay at the values in `model$parameters`.
+
+```r
+fixed <- setdiff(names(model$parameters), "mu")
+fit <- fit_network_updates(path, model, fixed = fixed)
+fit$parameters["mu"]
+fit$standard_errors["mu"]
+fit$convergence
+fit$boundary
+```
+
+For a longer record, use `starts` to supply a list of complete named
 parameter vectors. The result includes the fitted `model`, `parameters`,
 `loglik`, optimizer `convergence`, `boundary` parameters and numerical `bounds`.
 With `hessian=TRUE` (the default), `standard_errors` and `intervals` contain

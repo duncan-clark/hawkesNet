@@ -2,6 +2,8 @@
 args <- commandArgs(TRUE)
 stopifnot(length(args) %in% c(1L, 2L))
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE))
+# R can encode spaces in the --file argument on Unix.
+if (!file.exists(script)) script <- gsub("~+~", " ", script, fixed = TRUE)
 Rcpp::sourceCpp(file.path(dirname(script), "bundle_model.cpp"),
                 cacheDir = Sys.getenv("HAWKES_SIM_COMPILE_CACHE", tempdir()))
 smoke <- "--smoke" %in% args

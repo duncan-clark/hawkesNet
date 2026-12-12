@@ -21,7 +21,7 @@
 #' \code{\link{simulate_cran_updates}} generates updates at supplied times
 #' and \code{\link{simulate_cran_joint}} generates times and updates.
 #' Find the guide with \code{system.file("cran", "README.md", package =
-#' "hawkesNet")}. The workflow uses external prepared data.
+#' "hawkesNet")}. The guide includes a self-contained example.
 #'
 #' @section Example:
 #' Run \code{source(system.file("examples", "example_network_updates.R",

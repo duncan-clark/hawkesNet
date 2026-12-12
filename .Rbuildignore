@@ -10,7 +10,6 @@
 ^\.cursor$
 ^archive$
 ^inst/ci$
-^inst/cran/gof\.R$
 ^tests/testthat/Rplots\.pdf$
 ^\.github$
 ^reproduction$

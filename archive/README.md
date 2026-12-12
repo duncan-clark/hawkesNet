@@ -13,7 +13,6 @@ The pilots and development scripts retired in the earlier cleanup are in the
 | Older preferential-attachment and CS simulation studies | `inst/simulation_study/` in the snapshot |
 | Hypertext, OpenAlex and college messages | `inst/hypertext_conference/`, `inst/openalex_study/` and `inst/message_network/` in the snapshot |
 | RHEM, valued repeated hits and joint dyadic Hawkes models | `inst/RHEM_TIMENET.md`, `R/rhem.R`, `R/mark_PMF.R` and `R/joint_marked_hawkes.R` in the snapshot |
-| Preliminary CRAN fit, forecast and report scripts | `inst/cran/` in the snapshot |
 | AMLSim and Ethereum applications | `studies/amlsim/` and `studies/ethereum/` in the research workspace |
 
 ## Isolated installation
@@ -56,12 +55,6 @@ worktree. Set `HAWKESNET_OUTPUT_DIR` to a separate results directory. The
 archived NeSI helper `pull_install_submit.sh` pulls a moving branch and is
 unsuitable for the detached worktree. Submit the relevant `.slurm` script
 directly after configuring the R library, output and scheduler log paths.
-
-Some historical CRAN diagnostics expect the package source at `hawkesNet/`
-relative to the working directory. Create a separate project directory and
-name the pinned worktree `hawkesNet` inside it. Copy the required diagnostics
-and inputs into their expected relative paths before running the study. This
-keeps its table and report outputs separate from the active manuscript.
 
 For the sibling applications, open a shell at the research workspace root
 with the archive library still first in `R_LIBS`. Follow the corresponding

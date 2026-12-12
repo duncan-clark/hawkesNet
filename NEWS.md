@@ -1,3 +1,14 @@
+# hawkesNet 0.5.0
+
+* The CRAN interface now uses ten-minute updates. CS-pair is the default.
+  PA and CS-1 share its release probabilities.
+* The constructor accepts an initial graph, updates and personnel records.
+  This changes the CRAN function arguments and fitted-object format.
+  Use the new constructor and refit before scoring or forecasting.
+* Adoption probabilities follow the target version through any ordering
+  of the added edges. The supplied coefficients use the corrected
+  2020–2023 fits for all three laws.
+
 # hawkesNet 0.4.0
 
 * The CRAN likelihood supports hourly caches and a jointly estimated seven-day upstream edit term in the two-component update law.
