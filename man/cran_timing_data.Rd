@@ -10,7 +10,7 @@ cran_timing_data(events, calendar = NULL)
 
 loglik_cran_timing(data, from, to, fit = .cran_clock())
 
-fit_cran_timing(data, from = "2020-01-01", to = "2024-01-01")
+fit_cran_timing(data, from = "2020-01-01", to = "2024-01-01", se = TRUE)
 }
 \arguments{
 \item{events}{Data frame with columns \code{time}, \code{existing},
@@ -30,12 +30,18 @@ The default calendar covers 2019--2025.}
 period, in Unix seconds or as UTC dates. Use ten-minute boundaries.}
 
 \item{fit}{Result of \code{fit_cran_timing}, or omit for the study clock.}
+
+\item{se}{Compute observed-information standard errors for the eight
+coefficients, treating the publication profile and calendar as fixed.}
 }
 \value{
 The constructor returns an event series and fixed calendar.
-The fit returns the eight coefficients, the estimated publication
-profile, log likelihood and convergence code. The likelihood includes
-survival up to the end of the window.
+The fit returns the eight coefficients, their standard errors, the
+estimated publication profile, log likelihood and convergence code.
+Standard errors are unavailable at numerical bounds or when the
+information is singular, indefinite or poorly conditioned. Use
+\code{\link[=summary.network_update_fit]{summary}} to inspect the fit.
+The likelihood includes survival up to the end of the window.
 }
 \description{
 The M1b clock permits one update per ten-minute bin. The start is

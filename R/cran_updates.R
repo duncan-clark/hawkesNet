@@ -30,7 +30,8 @@
 #' @return The constructor returns a portable list. \code{cran_parameters}
 #'   gives the study training estimates. The likelihood returns a
 #'   scalar or a data frame. The fit returns parameters, convergence codes,
-#'   standard errors, and the complete log likelihood.
+#'   standard errors, and the complete log likelihood. Use
+#'   \code{\link[=summary.network_update_fit]{summary}} to inspect the fit.
 #' @details The release law is common to PA, CS-1 and CS-pair. We first fit
 #'   release selection and background edits, then maximise the complete
 #'   likelihood over the adoption scale and half-life. When fitting PA and
@@ -182,10 +183,17 @@ loglik_cran_updates <- function(data, parameters = cran_parameters(), from = -In
                         control = list(factr = 30, maxit = 350, ndeps = rep(2e-5, length(start))))
   }
   if (fit$convergence != 0L) stop("Optimisation failed: ", fit$message)
-  fit$se <- setNames(rep(NA_real_, length(start)), names(start))
-  if (se && all(fit$par > lower + 1e-5 & fit$par < upper - 1e-5)) {
-    info <- stats::optimHess(fit$par, loss, control = list(ndeps = rep(1e-4, length(start))))
-    if (is.finite(rcond(info)) && rcond(info) > 1e-10 &&
+  .cran_uncertainty(fit, loss, lower, upper, se)
+}
+
+# Use the same observed-information checks for the clock and each update block.
+.cran_uncertainty <- function(fit, loss, lower, upper, se) {
+  fit$se <- setNames(rep(NA_real_, length(fit$par)), names(fit$par))
+  at_limit <- fit$par <= lower + 1e-5 | fit$par >= upper - 1e-5
+  fit$boundary <- names(fit$par)[at_limit]
+  if (se && !any(at_limit)) {
+    info <- stats::optimHess(fit$par, loss, control = list(ndeps = rep(1e-4, length(fit$par))))
+    if (all(is.finite(info)) && isTRUE(rcond(info) > 1e-10) &&
         min(eigen(info, symmetric = TRUE, only.values = TRUE)$values) > 0)
       fit$se[] <- sqrt(diag(solve(info)))
   }
@@ -247,7 +255,11 @@ fit_cran_updates <- function(data, law = "CS-pair", from = "2020-01-01", to = "2
     convergence["adoption"] <- adoption$convergence
   }
   if (se && anyNA(errors)) warning("Some blocks have boundary or singular estimates. Their SEs are unavailable.")
+  window <- c(.cran_boundary(from), .cran_boundary(to))
   structure(list(parameters = p, standard_errors = errors, law = law,
-                 window = c(.cran_boundary(from), .cran_boundary(to)), convergence = convergence,
-                 loglik = sum(.cran_score(ptr, p, law)$total)), class = "cran_fit")
+                 window = window, convergence = convergence,
+                 loglik = sum(.cran_score(ptr, p, law)$total), call = match.call(),
+                 nobs = sum(data$times >= window[1] & data$times < window[2]),
+                 boundary = if (primary) c(releases$boundary, edges$boundary, adoption$boundary)
+                            else edges$boundary, se = se), class = "cran_fit")
 }

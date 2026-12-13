@@ -30,8 +30,10 @@ positive definite, well-conditioned information. These are descriptive
 approximations, without a general asymptotic guarantee for growing networks.}
 }
 \value{
-List containing the fitted model, parameters, log likelihood,
-convergence, numerical bounds and all optimiser results.
+A \code{network_update_fit} list containing the fitted model,
+parameters, log likelihood, convergence, numerical bounds and optimiser
+results. Use \code{\link[=summary.network_update_fit]{summary}} for
+estimates, standard errors and diagnostics.
 }
 \description{
 Maximises the unpenalised complete likelihood. Positive parameters are

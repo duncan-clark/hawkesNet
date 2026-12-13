@@ -101,7 +101,7 @@ With a complete history called **data**, run the following.
 
 ~~~r
 primary <- fit_cran_updates(data)
-cbind(estimate = primary$parameters, se = primary$standard_errors)
+summary(primary)
 cs <- fit_cran_updates(data, "CS-1", reference = primary)
 pa <- fit_cran_updates(data, "PA", reference = primary)
 
@@ -157,8 +157,11 @@ For your own fit, supply both models in the same call, for example
 The clock uses the first publication second, closes the bin to further
 starts and adds excitation when the bin ends. A timing record counts
 participating versions of each type. For the full study history include
-2019 to initialise the clock. Use fit_cran_timing(timing) to re-estimate
-the publication profile and the eight clock parameters.
+2019 to initialise the clock. Use `fit_cran_timing(timing)` to re-estimate
+the publication profile and the eight clock parameters. Their standard
+errors treat the fitted profile and calendar as fixed. For coefficients
+reported on the log scale, the Wald test against zero corresponds to a
+value of one on the original scale. Use `se = FALSE` to skip the Hessian.
 
 The supplied calendar uses the study's 2019 daily and within-day
 profiles, with publication breaks reconstructed through 2023. For

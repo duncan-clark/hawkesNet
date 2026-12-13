@@ -17,10 +17,15 @@
 #' @param from,to Inclusive start and exclusive end of the observation
 #'   period, in Unix seconds or as UTC dates. Use ten-minute boundaries.
 #' @param fit Result of \code{fit_cran_timing}, or omit for the study clock.
+#' @param se Compute observed-information standard errors for the eight
+#'   coefficients, treating the publication profile and calendar as fixed.
 #' @return The constructor returns an event series and fixed calendar.
-#'   The fit returns the eight coefficients, the estimated publication
-#'   profile, log likelihood and convergence code. The likelihood includes
-#'   survival up to the end of the window.
+#'   The fit returns the eight coefficients, their standard errors, the
+#'   estimated publication profile, log likelihood and convergence code.
+#'   Standard errors are unavailable at numerical bounds or when the
+#'   information is singular, indefinite or poorly conditioned. Use
+#'   \code{\link[=summary.network_update_fit]{summary}} to inspect the fit.
+#'   The likelihood includes survival up to the end of the window.
 #' @export
 cran_timing_data <- function(events, calendar = NULL) {
   events <- as.matrix(events[, c("time","existing","new_package","new_major"), drop = FALSE])
@@ -87,7 +92,7 @@ loglik_cran_timing <- function(data, from, to, fit = .cran_clock()) {
 
 #' @rdname cran_timing_data
 #' @export
-fit_cran_timing <- function(data, from = "2020-01-01", to = "2024-01-01") {
+fit_cran_timing <- function(data, from = "2020-01-01", to = "2024-01-01", se = TRUE) {
   from <- .cran_boundary(from)
   to <- .cran_boundary(to)
   grid <- .cran_grid(data, from, to)
@@ -95,10 +100,15 @@ fit_cran_timing <- function(data, from = "2020-01-01", to = "2024-01-01") {
   initial <- c(log_mu = 2, log_break = -3, log_reopening = 0, log_alpha = -2,
                log_tau = -4.6, delta = .5, beta_new = 1.5, beta_M = 0)
   loss <- function(x) -cran_clock_loglik(data$events, grid$base, grid$phase, profile, x, from, to)
-  ans <- stats::optim(initial, loss, method = "L-BFGS-B",
-    lower = c(log(c(.001,1e-4,1e-4,1e-8,1/144)), -1,-8,-8),
-    upper = c(log(c(50,50,50,5,100)), 2,3,3),
+  lower <- c(log(c(.001,1e-4,1e-4,1e-8,1/144)), -1,-8,-8)
+  upper <- c(log(c(50,50,50,5,100)), 2,3,3)
+  ans <- stats::optim(initial, loss, method = "L-BFGS-B", lower = lower, upper = upper,
     control = list(factr = 30, ndeps = rep(1e-5, 8)))
   if (ans$convergence != 0L) stop("Clock optimisation failed: ", ans$message)
-  list(parameters = ans$par, profile = profile, loglik = -ans$value, convergence = ans$convergence)
+  ans <- .cran_uncertainty(ans, loss, lower, upper, se)
+  structure(list(parameters = ans$par, profile = profile, loglik = -ans$value,
+                 convergence = ans$convergence, call = match.call(), window = c(from, to),
+                 nobs = sum(data$events[,1] >= from & data$events[,1] < to),
+                 boundary = ans$boundary, standard_errors = ans$se, se = se),
+            class = "cran_timing_fit")
 }

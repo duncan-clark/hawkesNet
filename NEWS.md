@@ -1,3 +1,12 @@
+# hawkesNet (development version)
+
+* Use `summary(fit)` to inspect estimates, uncertainty and convergence,
+  and `coef(summary(fit))` to extract the coefficient table. Network fits
+  also support `vcov()`, `confint()` and `logLik()`.
+* Summaries show two-sided Wald tests for coefficients that can take either
+  sign on the reported scale. CRAN timing fits now compute conditional
+  standard errors by default.
+
 # hawkesNet 0.5.1
 
 * Joint CRAN forecasts can now share one initial graph across paths.

@@ -67,7 +67,8 @@ the two single-edit comparisons.}
 The constructor returns a portable list. \code{cran_parameters}
 gives the study training estimates. The likelihood returns a
 scalar or a data frame. The fit returns parameters, convergence codes,
-standard errors, and the complete log likelihood.
+standard errors, and the complete log likelihood. Use
+\code{\link[=summary.network_update_fit]{summary}} to inspect the fit.
 }
 \description{
 Each version is named \code{package@major}. Supply at least

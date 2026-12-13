@@ -44,21 +44,23 @@ length(path$times)
 path$updates[[1]]
 
 fit <- fit_network_updates(path, model)
-fit$convergence
-fit$boundary
-round(cbind(estimate = fit$parameters, SE = fit$standard_errors), 3)
+summary(fit)
 ```
 
 With R 4.5 and this seed, there are 134 updates in 50 time units. The first
 adds vertices 3, 4 and 5. Vertex 3 is the anchor and forms ties to 1, 2 and
 5. All three ties have the same event time.
 
-The fit estimates all eight parameters. Here `convergence` is 0 (the
-optimiser reported success) and `boundary` is empty (no estimate reached a
-search bound). Check both before interpreting estimates. A short path can
-give imprecise estimates even when the optimiser succeeds. The package
-returns `NA` for standard errors when the fit fails its information or
-convergence checks, or reaches a bound.
+The summary shows the eight estimates, their standard errors, the log
+likelihood and whether the optimiser converged. Here it converged with
+no estimates at a bound. A short path can still give imprecise estimates.
+The last two columns give approximate two-sided Wald tests against zero
+for coefficients that can take either sign. Here that means `theta_A`
+and `theta_D`. The other six parameters must be positive, so their test
+columns are blank.
+
+Use `coef(fit)` for the estimates, `coef(summary(fit))` for the table and
+`confint(fit, "theta_A")` for an approximate 95% confidence interval.
 
 | Estimate | Interpretation |
 | --- | --- |
@@ -67,6 +69,17 @@ convergence checks, or reaches a bound.
 | `omega_B` | Mean number of new vertices per update. |
 | `omega_A`, `omega_D` | Mean numbers of addition and deletion proposals when eligible, before conditioning on an edit. Repeated proposals of the same edit count once. |
 | `theta_A`, `theta_D` | Positive values favour higher-degree targets for additions and deletions, respectively. |
+
+### Does the network affect when the next update occurs?
+
+In this [worked example](inst/examples/fit_simulated_network.R), an update
+contributes twice as much excitation when its anchor has at least five
+ties just after the update. The script simulates 100 time units under
+M1, fits all nine parameters starting with zero degree feedback, and
+compares the estimates with the values used to simulate the network.
+Run it in R to see how the numbers of vertices and edges change over time.
+The `gamma_B` row of `summary(fit)` gives the estimated log multiplier.
+Use `exp(coef(fit)["gamma_B"])` to compare the fitted multiplier with two.
 
 ## Use your own updates
 

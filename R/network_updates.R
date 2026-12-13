@@ -309,8 +309,10 @@ loglik_network_updates <- function(data, model) {
 #'   approximate 95 percent Wald intervals, only for an interior optimum with
 #'   positive definite, well-conditioned information. These are descriptive
 #'   approximations, without a general asymptotic guarantee for growing networks.
-#' @return List containing the fitted model, parameters, log likelihood,
-#'   convergence, numerical bounds and all optimiser results.
+#' @return A \code{network_update_fit} list containing the fitted model,
+#'   parameters, log likelihood, convergence, numerical bounds and optimiser
+#'   results. Use \code{\link[=summary.network_update_fit]{summary}} for
+#'   estimates, standard errors and diagnostics.
 #' @export
 fit_network_updates <- function(data, model, starts = NULL, fixed = character(),
                                 control = list(), hessian = TRUE) {
@@ -349,23 +351,28 @@ fit_network_updates <- function(data, model, starts = NULL, fixed = character(),
   best <- fits[[which.min(vapply(fits, function(f) f$value, numeric(1)))]]
   base[active] <- best$par; model$parameters <- decode(base)
   boundary <- names(p)[active][abs(base[active] - lower[active]) < 1e-4 | abs(base[active] - upper[active]) < 1e-4]
+  covariance <- matrix(NA_real_, length(p), length(p), dimnames = list(names(p), names(p)))
   standard_errors <- setNames(rep(NA_real_, length(p)), names(p))
   intervals <- matrix(NA_real_, length(p), 2L, dimnames = list(names(p), c("lower", "upper")))
   if (isTRUE(hessian) && length(active) && !length(boundary) && best$convergence == 0L) {
     information <- stats::optimHess(base[active], objective)
     eigenvalues <- eigen(information, symmetric = TRUE, only.values = TRUE)$values
     if (all(is.finite(eigenvalues)) && min(eigenvalues) > 1e-7 && max(eigenvalues) / min(eigenvalues) < 1e10) {
-      transformed_se <- sqrt(diag(solve(information)))
+      inverse <- solve(information)
       multiplier <- ifelse(positive[active], model$parameters[active], 1)
-      standard_errors[active] <- transformed_se * multiplier
+      covariance[active, active] <- inverse * outer(multiplier, multiplier)
+      standard_errors[active] <- sqrt(diag(inverse)) * multiplier
       intervals[active, ] <- cbind(model$parameters[active] - 1.96 * standard_errors[active],
                                     model$parameters[active] + 1.96 * standard_errors[active])
     }
   }
-  list(model = model, parameters = model$parameters, loglik = -best$value,
-       convergence = best$convergence, boundary = boundary,
-       standard_errors = standard_errors, intervals = intervals,
-       bounds = list(lower = decode(lower), upper = decode(upper)), fits = fits)
+  structure(list(model = model, parameters = model$parameters, loglik = -best$value,
+                 convergence = best$convergence, boundary = boundary,
+                 standard_errors = standard_errors, intervals = intervals,
+                 bounds = list(lower = decode(lower), upper = decode(upper)), fits = fits,
+                 call = match.call(), nobs = length(cache$times), horizon = cache$horizon,
+                 fixed = unique(fixed), hessian = isTRUE(hessian), covariance = covariance),
+            class = "network_update_fit")
 }
 
 #' Check information for later-topology feedback at a fitted M1 model

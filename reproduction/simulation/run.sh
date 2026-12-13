@@ -32,5 +32,6 @@ fi
 "$python" -B "$scripts/recovery/timing_benchmarks.py" --input "$output/recovery"
 "$python" -B "$scripts/recovery/summarize_full.py" "$output/recovery"
 Rscript --vanilla "$scripts/recovery/plot_recovery.R" "$output/recovery"
-Rscript --vanilla "$scripts/bundles.R" "$output" ${2:+"$2"}
+"$python" -B "$scripts/recovery/bundle_study.py" --input "$output/recovery" \
+    --output "$output" --workers "${HAWKES_SIM_WORKERS:-4}" ${2:+"$2"}
 "$python" -B "$scripts/recovery/score_study.py" "$output" ${2:+"$2"}

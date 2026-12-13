@@ -12,8 +12,7 @@ print(loglik_network_updates(path, model)[c("loglik", "timing", "marks")])
 # Only mu is estimated to keep this an interface example, not a recovery study.
 fit <- fit_network_updates(path, model,
                            fixed = setdiff(names(model$parameters), "mu"))
-print(fit$parameters)
-print(c(events = length(path$times), convergence = fit$convergence))
+print(summary(fit))
 
 # Single edits and a coordinated migration can produce the same final update.
 # The probability marginalizes those latent proposal combinations.

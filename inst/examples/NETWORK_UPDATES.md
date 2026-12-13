@@ -73,21 +73,22 @@ The other parameters stay at the values in `model$parameters`.
 ```r
 fixed <- setdiff(names(model$parameters), "mu")
 fit <- fit_network_updates(path, model, fixed = fixed)
-fit$parameters["mu"]
-fit$standard_errors["mu"]
-fit$convergence
-fit$boundary
+summary(fit)
+coef(summary(fit))["mu", ]
+confint(fit, "mu")
 ```
 
-For a longer record, use `starts` to supply a list of complete named
-parameter vectors. The result includes the fitted `model`, `parameters`,
-`loglik`, optimizer `convergence`, `boundary` parameters and numerical `bounds`.
-With `hessian=TRUE` (the default), `standard_errors` and `intervals` contain
-local observed-information uncertainty for free parameters when the fit is
-interior, converged and has suitable information. Otherwise they are missing;
-these approximations have no general guarantee for a growing network.
-Inspect convergence and boundary flags and compare starting values. Local
-convergence alone does not establish identification or a global maximum.
+The summary lists fixed parameters separately. Use `coef(fit)` for the
+full parameter vector and `vcov(fit)` for its covariance matrix. Rows and
+columns for fixed parameters contain `NA`. The degrees of freedom in
+`logLik(fit)` count only estimated parameters. `nobs(fit)` counts updates.
+
+By default the fitter uses the observed information to estimate standard
+errors. It withholds them if the optimiser fails to converge, reaches a
+bound or finds too little information. Set `hessian = FALSE` to skip this
+calculation. The Wald intervals and tests are approximate and can be
+unreliable when the data tell us little about a coefficient. For a longer
+record, use `starts` to compare several complete starting vectors.
 
 After fitting M1, `feedback_score(path, fit$model)` computes the later-feedback
 score, efficient outer-product information, and predicted standard error near
