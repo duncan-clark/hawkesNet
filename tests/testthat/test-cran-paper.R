@@ -136,6 +136,27 @@ test_that("scheduled and free-running draws replay, with no future records suppl
   expect_true(all(d$times<t0+86400))
 })
 
+test_that("joint paths share the observed history and evolve independently", {
+  people <- data.frame(bin = t0/600, package = c("A","B"),
+                       people = I(list(1:2, 2:3)))
+  data <- cran_update_data(initial,old,list(major,move),people)
+  clock <- cran_timing_data(data.frame(time=t0+2,existing=0,new_package=0,new_major=1))
+  paths <- function(seeds=NULL) simulate_cran_joint(data,clock,t0+600,t0+86400,p,seeds=seeds)
+  for (p in lapply(laws,cran_parameters)) {
+    seeds <- c(123,356,123)
+    single <- lapply(seeds,function(s) {
+      set.seed(s)
+      paths()
+    })
+    expect_identical(paths(seeds),single)
+    expect_identical(paths(seeds[1]),single[1])
+    expect_identical(single[[1]],single[[3]])
+  }
+  for (x in list(numeric(),NA_real_,Inf,1.5,"bad",2^32,matrix(1))) {
+    expect_error(paths(x),"integer seeds")
+  }
+})
+
 test_that("two possible new majors can be paired with the same deletion", {
   births <- c(initial,"A@2"=t0-86400,"A@3"=t0-86400)
   q <- numeric(7)

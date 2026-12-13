@@ -61,13 +61,25 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// cran_forward
-List cran_forward(List data, NumericVector par, std::string law, NumericVector times, double origin, NumericVector calendar, NumericVector timing, NumericVector profile, NumericMatrix past);
-RcppExport SEXP _hawkesNet_cran_forward(SEXP dataSEXP, SEXP parSEXP, SEXP lawSEXP, SEXP timesSEXP, SEXP originSEXP, SEXP calendarSEXP, SEXP timingSEXP, SEXP profileSEXP, SEXP pastSEXP) {
+// cran_origin
+SEXP cran_origin(List data, double origin);
+RcppExport SEXP _hawkesNet_cran_origin(SEXP dataSEXP, SEXP originSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< List >::type data(dataSEXP);
+    Rcpp::traits::input_parameter< double >::type origin(originSEXP);
+    rcpp_result_gen = Rcpp::wrap(cran_origin(data, origin));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cran_forward
+List cran_forward(SEXP initial, NumericVector par, std::string law, NumericVector times, double origin, NumericVector calendar, NumericVector timing, NumericVector profile, NumericMatrix past);
+RcppExport SEXP _hawkesNet_cran_forward(SEXP initialSEXP, SEXP parSEXP, SEXP lawSEXP, SEXP timesSEXP, SEXP originSEXP, SEXP calendarSEXP, SEXP timingSEXP, SEXP profileSEXP, SEXP pastSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< SEXP >::type initial(initialSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type par(parSEXP);
     Rcpp::traits::input_parameter< std::string >::type law(lawSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type times(timesSEXP);
@@ -76,7 +88,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< NumericVector >::type timing(timingSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type profile(profileSEXP);
     Rcpp::traits::input_parameter< NumericMatrix >::type past(pastSEXP);
-    rcpp_result_gen = Rcpp::wrap(cran_forward(data, par, law, times, origin, calendar, timing, profile, past));
+    rcpp_result_gen = Rcpp::wrap(cran_forward(initial, par, law, times, origin, calendar, timing, profile, past));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -103,6 +115,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_hawkesNet_cran_sources", (DL_FUNC) &_hawkesNet_cran_sources, 3},
     {"_hawkesNet_cran_edits", (DL_FUNC) &_hawkesNet_cran_edits, 3},
     {"_hawkesNet_cran_adoption", (DL_FUNC) &_hawkesNet_cran_adoption, 3},
+    {"_hawkesNet_cran_origin", (DL_FUNC) &_hawkesNet_cran_origin, 2},
     {"_hawkesNet_cran_forward", (DL_FUNC) &_hawkesNet_cran_forward, 9},
     {"_hawkesNet_cran_clock_loglik", (DL_FUNC) &_hawkesNet_cran_clock_loglik, 7},
     {NULL, NULL, 0}

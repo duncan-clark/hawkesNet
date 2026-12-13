@@ -18,7 +18,8 @@ simulate_cran_joint(
   origin,
   to,
   parameters = cran_parameters(),
-  clock = .cran_clock()
+  clock = .cran_clock(),
+  seeds = NULL
 )
 }
 \arguments{
@@ -36,9 +37,14 @@ from \code{cran_timing_data}.}
 \item{to}{Exclusive end of the forecast, at a UTC bin boundary.}
 
 \item{clock}{Fitted timing model. The default uses M1b from the study.}
+
+\item{seeds}{Optional vector of integer seeds for joint forecasts. The
+observed history is replayed once. Each path starts from the same graph
+and uses \code{set.seed} with its own seed.}
 }
 \value{
-A list of updates in the format accepted by \code{cran_update_data}.
+By default, a list of updates accepted by \code{cran_update_data}.
+With \code{seeds}, a list of paths in seed order, even for one seed.
 }
 \description{
 Supply future publication seconds with \code{simulate_cran_updates}.

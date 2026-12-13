@@ -195,7 +195,8 @@ to occur together in a single proposal.
 Use `cran_parameters()` to inspect the 14 study estimates. The
 [CRAN guide](inst/cran/README.md) shows how to supply your own history,
 fit CS-pair, compare PA and CS-1 on the same release choices, and
-simulate future times and edits. Full estimation requires the observed
+simulate future times and edits. For several paths from one date, pass
+one seed per path to the joint simulator. Full estimation requires the observed
 history and dated personnel rosters.
 
 The [simulation scripts](reproduction/simulation/README.md) reproduce the theory

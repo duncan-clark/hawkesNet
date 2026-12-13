@@ -24,13 +24,14 @@ cran <- run_example(starts[4])
 stopifnot(nrow(cran$scores) == 2L, all(is.finite(cran$scores$total)),
           all(cran$scores$total == cran$scores$release + cran$scores$edits))
 
-# The first two and the last CRAN guide examples form one runnable session.
+# Skip the estimation block, which requires the full study data.
 guide <- readLines("inst/cran/README.md", encoding = "UTF-8")
 examples <- which(guide == "~~~r")
-stopifnot(length(examples) == 4L)
+stopifnot(length(examples) == 5L)
 demo <- new.env(parent = globalenv())
-for (i in examples[c(1,2,4)]) {
+for (i in examples[c(1,2,4,5)]) {
   end <- min(which(guide == "~~~" & seq_along(guide) > i))
   eval(parse(text = guide[(i+1L):(end-1L)]), envir = demo)
 }
 stopifnot(is.list(demo$future), is.finite(loglik_cran_updates(demo$with_staff)))
+stopifnot(length(demo$paths) == 16L, all(vapply(demo$paths, is.list, TRUE)))

@@ -14,7 +14,11 @@
 #'   from \code{cran_timing_data}.
 #' @param to Exclusive end of the forecast, at a UTC bin boundary.
 #' @param clock Fitted timing model. The default uses M1b from the study.
-#' @return A list of updates in the format accepted by \code{cran_update_data}.
+#' @param seeds Optional vector of integer seeds for joint forecasts. The
+#'   observed history is replayed once. Each path starts from the same graph
+#'   and uses \code{set.seed} with its own seed.
+#' @return By default, a list of updates accepted by \code{cran_update_data}.
+#'   With \code{seeds}, a list of paths in seed order, even for one seed.
 #' @export
 simulate_cran_updates <- function(data, times, parameters = cran_parameters(),
                                   origin = floor(times[1]/600)*600) {
@@ -28,19 +32,28 @@ simulate_cran_updates <- function(data, times, parameters = cran_parameters(),
 #' @rdname simulate_cran_updates
 #' @export
 simulate_cran_joint <- function(data, timing, origin, to, parameters = cran_parameters(),
-                                clock = .cran_clock()) {
+                                clock = .cran_clock(), seeds = NULL) {
   origin <- .cran_boundary(origin)
   to <- .cran_boundary(to)
   bins <- .cran_grid(timing, origin, to)
   past <- timing$events[timing$events[,1] < origin, , drop = FALSE]
-  .cran_forecast(data, parameters, origin, numeric(), bins$ordinary, clock, past)
+  .cran_forecast(data, parameters, origin, numeric(), bins$ordinary, clock, past, seeds)
 }
 
-.cran_forecast <- function(data, parameters, origin, times, base, clock, past) {
+.cran_forecast <- function(data, parameters, origin, times, base, clock, past, seeds = NULL) {
   model <- .cran_par(parameters)
   if (!inherits(data, "cran_updates") || !is.finite(origin) || max(data$births) >= origin)
     stop("The initial graph must precede the forecast origin")
+  if (!is.null(seeds) && (!is.numeric(seeds) || !length(seeds) || !is.null(dim(seeds)) ||
+      any(!is.finite(seeds)) || any(abs(seeds) > .Machine$integer.max | seeds != trunc(seeds))))
+    stop("Supply a nonempty vector of integer seeds")
   data$updates <- data$updates[data$times < origin]
-  cran_forward(data, model$par, model$law, times, origin, base,
-               clock$parameters, clock$profile, past)
+  initial <- cran_origin(data, origin)
+  draw <- function() cran_forward(initial, model$par, model$law, times, origin, base,
+                                  clock$parameters, clock$profile, past)
+  if (is.null(seeds)) return(draw())
+  lapply(seeds, function(seed) {
+    set.seed(seed)
+    draw()
+  })
 }

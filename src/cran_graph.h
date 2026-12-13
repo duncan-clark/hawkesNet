@@ -207,19 +207,22 @@ struct Graph {
                 if (major > v[old].major && z != u && !v[u].out.count(z)) higher.insert(z);
         }
         candidates.insert(higher.begin(), higher.end());
-        if (!all) {
-            for (int k : staff[f.name]) for (const string& name : employers[k]) {
-                auto it = families.find(name);
-                if (it != families.end())
-                    for (auto [major,z] : pkg[it->second].versions) candidates.insert(z);
-            }
+        // Simulation visits every target. Look up the packages sharing
+        // personnel once per source, including any new majors of those packages.
+        vector<unsigned char> shares(all ? pkg.size() : 0);
+        for (int k : staff[f.name]) for (const string& name : employers[k]) {
+            auto it = families.find(name);
+            if (it == families.end()) continue;
+            if (all) shares[it->second] = 1;
+            else for (auto [major,z] : pkg[it->second].versions) candidates.insert(z);
         }
         map<int,int> index;
         auto add_candidate = [&](int z) {
             bool present = v[u].out.count(z);
             if (present || higher.count(z)) index[z] = r.singles.size();
             r.singles.push_back({target(z), present, bool((present ? edits.drop : edits.add).count(z)),
-                                 shared(p, v[z].family), bool(copy.count(z)), bool(higher.count(z))});
+                                 all ? bool(shares[v[z].family]) : shared(p, v[z].family),
+                                 bool(copy.count(z)), bool(higher.count(z))});
         };
         r.singles.reserve(all ? v.size() : candidates.size());
         if (all) {

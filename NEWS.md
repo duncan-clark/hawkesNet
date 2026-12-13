@@ -1,3 +1,10 @@
+# hawkesNet 0.5.1
+
+* Joint CRAN forecasts can now share one initial graph across paths.
+  Supply a vector of seeds to 'simulate_cran_joint' for one path per seed.
+* For each editing version, simulation looks up the packages that share
+  personnel once and uses that result for all target versions.
+
 # hawkesNet 0.5.0
 
 * The CRAN interface now uses ten-minute updates. CS-pair is the default.

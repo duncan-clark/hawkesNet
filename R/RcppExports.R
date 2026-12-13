@@ -17,8 +17,12 @@ cran_adoption <- function(ptr, par, law) {
     .Call(`_hawkesNet_cran_adoption`, ptr, par, law)
 }
 
-cran_forward <- function(data, par, law, times, origin, calendar, timing, profile, past) {
-    .Call(`_hawkesNet_cran_forward`, data, par, law, times, origin, calendar, timing, profile, past)
+cran_origin <- function(data, origin) {
+    .Call(`_hawkesNet_cran_origin`, data, origin)
+}
+
+cran_forward <- function(initial, par, law, times, origin, calendar, timing, profile, past) {
+    .Call(`_hawkesNet_cran_forward`, initial, par, law, times, origin, calendar, timing, profile, past)
 }
 
 cran_clock_loglik <- function(events, calendar, phase, profile, par, from, to) {

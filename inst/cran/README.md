@@ -141,6 +141,16 @@ future <- simulate_cran_joint(data, timing, t0 + 1200, t0 + 86400)
 length(future)
 ~~~
 
+To simulate several paths from the same date, supply one seed per path.
+The package reconstructs the starting graph once and gives each path its
+own copy. Each path gives the same draws as a separate call with that seed.
+
+~~~r
+paths <- simulate_cran_joint(data, timing, t0 + 1200, t0 + 86400,
+                             seeds = 101:116)
+lengths(paths)
+~~~
+
 For your own fit, supply both models in the same call, for example
 `simulate_cran_joint(data, timing, origin, to, parameters = primary, clock = fitted_clock)`.
 

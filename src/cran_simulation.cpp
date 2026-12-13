@@ -119,13 +119,21 @@ List simulate_update(Graph& g, double t, const Parameters& par, double& amplitud
 } // namespace cran
 
 // [[Rcpp::export]]
-List cran_forward(List data, NumericVector par, std::string law, NumericVector times, double origin,
+SEXP cran_origin(List data, double origin) {
+    XPtr<cran::Graph> graph(new cran::Graph(data), true);
+    cran::replay(*graph, data["updates"], nullptr, 0);
+    graph->advance(origin-1);
+    return graph;
+}
+
+// [[Rcpp::export]]
+List cran_forward(SEXP initial, NumericVector par, std::string law, NumericVector times, double origin,
                   NumericVector calendar, NumericVector timing, NumericVector profile, NumericMatrix past) {
-    cran::Graph graph(data);
+    // Each path starts from a private copy. Observed personnel stay fixed.
+    XPtr<cran::Graph> state(initial);
+    cran::Graph graph(*state);
     cran::Parameters p(par,law);
     cran::Clock clock(timing,profile);
-    cran::replay(graph,data["updates"],nullptr,0);
-    graph.advance(origin-1);
     double memory = 0, amplitude = 0;
     for (int i = 0; i < past.nrow(); ++i) {
         double lag = origin - cran::opening(past(i,0)) - 600;
